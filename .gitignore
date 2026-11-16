@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+_to_delete/
+*_dist/
+build/
+dist/
