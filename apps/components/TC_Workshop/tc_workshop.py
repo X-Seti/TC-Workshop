@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#this belongs in apps/components/TC_Workshop/tc_workshop.py - Version: 8
+#this belongs in apps/components/TC_Workshop/tc_workshop.py - Version: 17
 # X-Seti - November 16 2026 - TC Workshop
 """
 TC Workshop - twin panel file manager in the style of Total Commander / Directory Opus.
@@ -73,7 +73,7 @@ class TCWorkshop(RibbonIconsMixin, RibbonMixin, GUIWorkshop):  #vers 1
         self.browser.file_opened.connect(self._open_path)
         from apps.methods.button_bank import ButtonBank
         self._bank = ButtonBank(self.browser)
-        self._bank.setVisible(bool(self._bank._cfg.get("amiga")))
+        self._bank.setVisible(self._bank_wanted())
         host = self.ribbon_host(self._dock_layout(self.browser, []))
         ml.addWidget(host, 1)
         ml.addWidget(self._bank)
@@ -89,6 +89,15 @@ class TCWorkshop(RibbonIconsMixin, RibbonMixin, GUIWorkshop):  #vers 1
         from apps.methods.panel_chrome import PanelChrome
         self._chrome = PanelChrome(self.browser, self)
         self._chrome.attach()
+        self._chrome._info = self._info_wanted()
+        from apps.methods import kde_actions
+        self.browser.extend_context_menu = lambda m, paths: kde_actions.extend_menu(
+            m, paths, self.browser._refresh_all_panels, self.browser)
+        from apps.methods.list_zoom import ListZoom
+        self._zoom = ListZoom(self._list_zoom, self)
+        for sd in ("left", "right"):
+            self._zoom.install(self.browser._side_tree(sd))
+        self._bank.go = self._chrome._go
         self._chrome.set_enabled(bool(self._bank._cfg.get("amiga")))
         self._sync_copy_column()
 
@@ -109,6 +118,8 @@ class TCWorkshop(RibbonIconsMixin, RibbonMixin, GUIWorkshop):  #vers 1
 
     def _sync_copy_column(self): #vers 2
         """Centre copy column only when the bottom button bar is hidden."""
+        if getattr(self, "_chrome", None) is not None:
+            self._chrome._drive_buttons()
         col = getattr(self.browser, "_copy_col", None)
         if col is not None:
             hide = self._bank.isVisibleTo(self)
@@ -117,11 +128,27 @@ class TCWorkshop(RibbonIconsMixin, RibbonMixin, GUIWorkshop):  #vers 1
             if sp is not None:
                 sp.setSizes([500, 0, 500] if hide else [500, 96, 500])
 
+    def _apply_theme(self): #vers 1
+        """Theme styling plus SVG scroll bar arrows when Amiga Style is off."""
+        super()._apply_theme()
+        aps = getattr(self, "app_settings", None)
+        bank = getattr(self, "_bank", None)
+        if aps is not None and not (bank is not None and bank._cfg.get("amiga")):
+            from apps.methods.ui_style import scroll_arrows_css
+            self.setStyleSheet(self.styleSheet() + scroll_arrows_css(aps.get_theme_colors()))
+        if bank is not None and int(bank._cfg.get("list_pt", 0)) > 0:
+            pt = int(bank._cfg["list_pt"])
+            self.setStyleSheet(self.styleSheet() + f"\nQTreeView, QTreeWidget {{ font-size:{pt}pt; }} QHeaderView {{ font-size:{pt}pt; }}")
+
     def _refresh_icons(self): #vers 1
         """Theme change: panel buttons and tree icons take the new colour."""
         super()._refresh_icons()
         if getattr(self, 'browser', None) is not None:
             self.browser.recolour_icons()
+        if getattr(self, '_bank', None) is not None:
+            self._bank._rebuild()
+        if getattr(self, '_chrome', None) is not None:
+            self._chrome.recolour()
 
     def _set_status(self, msg: str): #vers 1
         """Status bar text, and the Dopus message line."""
@@ -133,8 +160,12 @@ class TCWorkshop(RibbonIconsMixin, RibbonMixin, GUIWorkshop):  #vers 1
         """Browser messages go to the status bar."""
         self._set_status(message)
 
-    def _open_path(self, path: str): #vers 1
-        """Open a file with the desktop default application."""
+    def _open_path(self, path: str): #vers 2
+        """Docked in IMG Factory: its editor for the file; else desktop default."""
+        mw = getattr(self, "main_window", None)
+        if mw is not None and hasattr(mw, "load_file_unified"):
+            mw.load_file_unified(path)
+            return
         QDesktopServices.openUrl(QUrl.fromLocalFile(path))
 
     def _extra_settings_tab(self, tabs): #vers 1
@@ -144,12 +175,56 @@ class TCWorkshop(RibbonIconsMixin, RibbonMixin, GUIWorkshop):  #vers 1
             tabs.addTab(widget, label)
         return apply_fn
 
-    def _set_amiga(self, on: bool): #vers 1
-        """Show or hide the Amiga Style button bank."""
+    def _list_pt(self) -> int: #vers 1
+        """List text size in pt; 0 follows the theme."""
+        return int(self._bank._cfg.get("list_pt", 0))
+
+    def _list_zoom(self, step: int): #vers 1
+        """Wheel zoom: bigger or smaller list text."""
         from apps.methods.button_bank import save_config
-        self._bank._cfg["amiga"] = bool(on)
+        cur = self._list_pt() or int(self.fonts['table'].pointSize() if hasattr(self, 'fonts') else 10)
+        self._bank._cfg["list_pt"] = max(6, min(32, cur + step))
+        save_config(self._bank._cfg)
+        self._apply_theme()
+        self._set_status(f"List text {self._bank._cfg['list_pt']} pt")
+
+    def _info_wanted(self) -> bool: #vers 1
+        """Show .info icons setting; follows Amiga Style until set once."""
+        cfg = self._bank._cfg
+        return bool(cfg.get("show_info", cfg.get("amiga")))
+
+    def _set_info(self, on: bool): #vers 1
+        """Show or hide .info icons."""
+        from apps.methods.button_bank import save_config
+        self._bank._cfg["show_info"] = bool(on)
+        save_config(self._bank._cfg)
+        self._chrome.set_info(bool(on))
+
+    def _bank_wanted(self) -> bool: #vers 1
+        """Show Button Bank setting; follows Amiga Style until set once."""
+        cfg = self._bank._cfg
+        return bool(cfg.get("show_bank", cfg.get("amiga")))
+
+    def _set_bank(self, on: bool): #vers 1
+        """Show or hide the button bank under the panels."""
+        from apps.methods.button_bank import save_config
+        self._bank._cfg["show_bank"] = bool(on)
         save_config(self._bank._cfg)
         self._bank.setVisible(bool(on))
+        self._sync_copy_column()
+
+    def _set_amiga(self, on: bool): #vers 3
+        """Amiga Style on / off: App Settings look and panel chrome."""
+        from apps.methods.button_bank import save_config
+        aps = getattr(self, "app_settings", None)
+        if aps is not None and getattr(aps, "current_settings", None) is not None:
+            from apps.methods.ui_style import set_preset
+            set_preset(aps, bool(on))
+            self.setStyleSheet("")                         # drop palettes cached from the old theme
+            self._refresh_icons()
+        self._bank._cfg["amiga"] = bool(on)
+        save_config(self._bank._cfg)
+        self._bank._rebuild()
         self._chrome.set_enabled(bool(on))
         self._sync_copy_column()
 
@@ -158,10 +233,21 @@ class TCWorkshop(RibbonIconsMixin, RibbonMixin, GUIWorkshop):  #vers 1
         from apps.methods.button_bank import ButtonConfigDialog, grid_size, resize_grid, save_config
         w = QWidget()
         lay = QVBoxLayout(w)
+        trow = QHBoxLayout()
         tick = QCheckBox("Amiga Style")
-        tick.setToolTip("Directory Opus style button bank under the panels")
+        tick.setToolTip("Amiga title bar, gadgets, theme, fonts and panel extras")
         tick.setChecked(bool(self._bank._cfg.get("amiga")))
-        lay.addWidget(tick)
+        bank_tick = QCheckBox("Show button bank")
+        bank_tick.setToolTip("Directory Opus style button bank under the panels")
+        bank_tick.setChecked(self._bank_wanted())
+        info_tick = QCheckBox("Show .info icons")
+        info_tick.setToolTip("Amiga .info icons on files and folders that have one")
+        info_tick.setChecked(self._info_wanted())
+        trow.addWidget(tick)
+        trow.addWidget(bank_tick)
+        trow.addWidget(info_tick)
+        trow.addStretch()
+        lay.addLayout(trow)
         colour = QPushButton("Button bar colour...")
         config = QPushButton("Button config...")
         lay.addWidget(colour)
@@ -188,6 +274,17 @@ class TCWorkshop(RibbonIconsMixin, RibbonMixin, GUIWorkshop):  #vers 1
         hrow.addWidget(rows_sp)
         hrow.addStretch()
         lay.addLayout(hrow)
+        zrow = QHBoxLayout()
+        zrow.addWidget(QLabel("List text size:"))
+        zoom_sp = QSpinBox()
+        zoom_sp.setRange(0, 32)
+        zoom_sp.setSpecialValueText("Theme")
+        zoom_sp.setSuffix(" pt")
+        zoom_sp.setValue(self._list_pt())
+        zoom_sp.setToolTip("Shift or Ctrl + mouse wheel over a list also changes it")
+        zrow.addWidget(zoom_sp)
+        zrow.addStretch()
+        lay.addLayout(zrow)
         lay.addStretch()
         state = {"bar": self._bank._cfg.get("bar", "#909495")}
 
@@ -202,6 +299,8 @@ class TCWorkshop(RibbonIconsMixin, RibbonMixin, GUIWorkshop):  #vers 1
             if dlg.exec():
                 cfg = dlg.config()
                 cfg["amiga"] = tick.isChecked()
+                cfg["show_bank"] = bank_tick.isChecked()
+                cfg["show_info"] = info_tick.isChecked()
                 self._bank.apply_config(cfg)
 
         colour.clicked.connect(pick_bar)
@@ -215,6 +314,12 @@ class TCWorkshop(RibbonIconsMixin, RibbonMixin, GUIWorkshop):  #vers 1
             save_config(self._bank._cfg)
             self._bank._rebuild()
             self._set_amiga(tick.isChecked())
+            self._set_bank(bank_tick.isChecked())
+            self._set_info(info_tick.isChecked())
+            if zoom_sp.value() != self._list_pt():
+                self._bank._cfg["list_pt"] = zoom_sp.value()
+                save_config(self._bank._cfg)
+                self._apply_theme()
         return [("Button Bank", w)], apply_fn
 
     def closeEvent(self, ev): #vers 1

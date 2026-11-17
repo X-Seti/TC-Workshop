@@ -1,4 +1,4 @@
-#this belongs in apps/methods/panel_chrome.py - Version: 3
+#this belongs in apps/methods/panel_chrome.py - Version: 4
 # X-Seti - November 17 2026 - TC Workshop - Worker / Dopus style panel chrome
 
 """
@@ -8,6 +8,10 @@ Panel chrome - counts bar, panel headers, breadcrumbs, tabs, path buttons, selec
 ##Methods list -
 # _fmt_size
 # _is_dir
+
+##class HeaderPaint: -
+# eventFilter
+# paintEvent
 
 ##class DirDelegate: -
 # initStyleOption
@@ -20,7 +24,17 @@ Panel chrome - counts bar, panel headers, breadcrumbs, tabs, path buttons, selec
 # _drive_buttons
 # _apply_mode
 # _fit
+# _del_tabset
+# _drop
+# _grab
 # _go
+# recolour
+# set_info
+# _load_tabset
+# _nav_menu
+# _save_tabset
+# _set_sync
+# _sync_other
 # _on_path
 # _refresh
 # _refresh_headers
@@ -36,11 +50,12 @@ import os
 import shutil
 from typing import Dict, List
 
-from PyQt6.QtCore import QEvent, QObject, Qt, QStorageInfo, QTimer
+from PyQt6.QtCore import QEvent, QObject, QRect, QSize, Qt, QTimer
 from PyQt6.QtGui import QColor, QPalette
-from PyQt6.QtWidgets import (QHBoxLayout, QLabel, QPushButton, QSizePolicy, QStyledItemDelegate,
-                             QTabBar, QVBoxLayout, QWidget)
+from PyQt6.QtWidgets import (QHBoxLayout, QInputDialog, QLabel, QMenu, QPushButton, QSizePolicy, QStyledItemDelegate,
+                             QTabBar, QTreeWidgetItemIterator, QVBoxLayout, QWidget)
 
+from apps.methods import amiga_info, drive_list, nav_store
 from apps.methods.wb_palette import wb_hex
 
 RED = wb_hex(142)
@@ -51,7 +66,6 @@ HDR_CSS = (f"QHeaderView::section {{ color:#000000; background:{GREY}; padding:2
            " border-color:#ffffff #555555 #555555 #ffffff; }")
 TIP_CSS = "QToolTip { background:#ffffaa; color:#000000; border:1px solid #000000; padding:2px; }"
 ORANGE = "#f0a030"
-_SKIP_FS = {"tmpfs", "devtmpfs", "squashfs", "overlay", "efivarfs", "proc", "sysfs", "cgroup2", "ramfs"}
 _DRIVE_COLOURS = [("#ffffff", "#000000"), ("#ff8800", "#000000"), (BLUE, "#ffffff"), ("#000000", "#ffffff"),
                   ("#cc3344", "#ffffff"), ("#44aa66", "#000000"), ("#ffee44", "#000000")]
 _dir_cache: Dict[str, bool] = {}
@@ -99,6 +113,51 @@ def _small(text, tip="", w=None, h=22) -> QPushButton:
     return b
 
 
+
+class HeaderPaint(QWidget): #vers 1
+    """Transparent overlay: draws header cells and text, stylesheet-independent."""
+    def __init__(self, tree):
+        super().__init__(tree.header())
+        self._t = tree
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        h = tree.header()
+        h.installEventFilter(self)
+        h.sectionResized.connect(lambda *_: self.update())
+        h.sectionMoved.connect(lambda *_: self.update())
+        tree.horizontalScrollBar().valueChanged.connect(lambda *_: self.update())
+        self.setGeometry(h.rect())
+        self.raise_()
+
+    def eventFilter(self, o, e):
+        if e.type() in (QEvent.Type.Resize, QEvent.Type.Show):
+            self.setGeometry(o.rect())
+            self.raise_()
+        return False
+
+    def paintEvent(self, ev):
+        from PyQt6.QtGui import QPainter, QColor
+        h = self._t.header()
+        it = self._t.headerItem()
+        p = QPainter(self)
+        p.setFont(h.font())
+        for i in range(h.count()):
+            if h.isSectionHidden(i):
+                continue
+            x, w = h.sectionViewportPosition(i), h.sectionSize(i)
+            r = QRect(x, 0, w, self.height())
+            p.fillRect(r, QColor(GREY))
+            p.setPen(QColor("#ffffff"))
+            p.drawLine(r.left(), r.top(), r.right(), r.top())
+            p.drawLine(r.left(), r.top(), r.left(), r.bottom())
+            p.setPen(QColor("#555555"))
+            p.drawLine(r.left(), r.bottom(), r.right(), r.bottom())
+            p.drawLine(r.right(), r.top(), r.right(), r.bottom())
+            p.setPen(QColor("#000000"))
+            p.drawText(r.adjusted(5, 0, -3, 0), int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft),
+                       it.text(i) if it is not None else "")
+        p.end()
+
+
 class PanelChrome(QObject): #vers 1
     """Adds the Worker / Dopus furniture around the twin panels; shown only when enabled."""
 
@@ -110,9 +169,13 @@ class PanelChrome(QObject): #vers 1
         self._widgets: List[QWidget] = []
         self._side: Dict[str, dict] = {}
         self._nav = False
+        self._syncing = False
+        self._info = False
+        self._sync = bool(nav_store.load().get("sync"))
         self._old_delegate = {}
         self._old_style = {}
         self._old_hdr = {}
+        self._hp = {}
         self._tick = QTimer(self)
         self._tick.setSingleShot(True)
         self._tick.setInterval(150)
@@ -143,7 +206,7 @@ class PanelChrome(QObject): #vers 1
         lay = panel.layout()
         addr = b._left_addr if side == "left" else b._right_addr
         tree = b._side_tree(side)
-        st = {"hist": [], "idx": -1, "tabs": [addr.text() or "/"], "widgets": []}
+        st = {"hist": [], "idx": -1, "tabs": [addr.text() or "/"], "tview": [{}], "cur": 0, "widgets": []}
         self._side[side] = st
 
         addr_lay = lay.itemAt(0).layout()
@@ -172,7 +235,10 @@ class PanelChrome(QObject): #vers 1
         mode = _small("T", "Toggle path buttons / full text path", 22)
         mode.clicked.connect(lambda: self._toggle_mode(side))
         addr_lay.addWidget(mode)
-        st["widgets"] += [crumbs, mode]
+        nav = _small("B", "Bookmarks, recent folders, tab sets, panel sync", 22)
+        nav.clicked.connect(lambda: self._nav_menu(side, nav))
+        addr_lay.addWidget(nav)
+        st["widgets"] += [crumbs, mode, nav]
         trow = QWidget()
         tl = QHBoxLayout(trow)
         tl.setContentsMargins(2, 0, 2, 0)
@@ -208,15 +274,18 @@ class PanelChrome(QObject): #vers 1
             h.addWidget(drives)
             st["widgets"].append(drives)
         h.addWidget(tree, 1)
-        for txt, tip, fn in reversed((("P", "Parent folder", lambda: self._go(side, os.path.dirname(addr.text().rstrip("/")) or "/")),
-                             ("R", "Root /", lambda: self._go(side, "/")),
-                             ("H", "Home folder", lambda: self._go(side, os.path.expanduser("~"))),
-                             ("A", "Select all", lambda: tree.selectAll()),
-                             ("N", "Select none", lambda: tree.clearSelection()))):
-            g = _small(txt, tip, 20, 18)
+        st["corner"] = []
+        for icon, tip, fn in reversed((("get_up_icon", "Parent folder", lambda: self._go(side, os.path.dirname(addr.text().rstrip("/")) or "/")),
+                             ("folder_icon", "Root /", lambda: self._go(side, "/")),
+                             ("get_home_icon", "Home folder", lambda: self._go(side, os.path.expanduser("~"))),
+                             ("hex_select_all_icon", "Select all", lambda: tree.selectAll()),
+                             ("select_none_icon", "Select none", lambda: tree.clearSelection()))):
+            g = _small("", tip, 20, 18)
             g.clicked.connect(fn)
+            st["corner"].append((g, icon))
             tree.addScrollBarWidget(g, Qt.AlignmentFlag.AlignRight)
-            st["widgets"].append(g)
+        tree.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+        self.recolour()
         lay.insertWidget(idx, wrap, 1)
 
         info = QLabel("")
@@ -279,9 +348,103 @@ class PanelChrome(QObject): #vers 1
         if i >= 0 and os.path.isdir(path) and not self._nav:
             st["tabs"][i] = path
             tb.setTabText(i, os.path.basename(path.rstrip("/")) or "/")
+        if not self._nav and os.path.isdir(path):
+            nav_store.add_recent(path)
+            self._sync_other(side, st)
+        st["last"] = path
         self._crumbs(side)
         self._refresh_headers()
         self._tick.start()
+
+    def _sync_other(self, side: str, st: dict): #vers 1
+        """Panel sync: the other panel follows folder steps in or out."""
+        if not self._sync or self._syncing:
+            return
+        old, new = st.get("last"), self._b._side_path(side)
+        if not old or not new or old == new:
+            return
+        other = "right" if side == "left" else "left"
+        op = self._b._side_path(other)
+        if new.startswith(old.rstrip("/") + "/"):
+            tgt = os.path.join(op, new[len(old.rstrip("/")) + 1:])
+        elif old.startswith(new.rstrip("/") + "/"):
+            tgt = os.path.dirname(op.rstrip("/")) or "/"
+        else:
+            return
+        if os.path.isdir(tgt):
+            self._syncing = True
+            self._b._twin_navigate(tgt, other)
+            self._syncing = False
+
+    def _nav_menu(self, side: str, btn): #vers 1
+        """Menu: bookmarks, recent folders, tab sets, sync."""
+        d = nav_store.load()
+        m = QMenu(self._b)
+        here = self._b._side_path(side) or "/"
+        m.addAction("Add bookmark here", lambda: (nav_store.add_bookmark(here), self._drive_buttons(True)))
+        bm = m.addMenu("Bookmarks")
+        for b in d["bookmarks"]:
+            bm.addAction(b["path"], lambda _c=False, p=b["path"]: self._go(side, p))
+        rm = m.addMenu("Remove bookmark")
+        for b in d["bookmarks"]:
+            rm.addAction(b["path"], lambda _c=False, p=b["path"]: (nav_store.remove_bookmark(p), self._drive_buttons(True)))
+        rc = m.addMenu("Recent folders")
+        for p in d["recent"]:
+            rc.addAction(p, lambda _c=False, p=p: self._go(side, p))
+        m.addSeparator()
+        m.addAction("Save tab set...", self._save_tabset)
+        ts = m.addMenu("Load tab set")
+        for n in d["tabsets"]:
+            ts.addAction(n, lambda _c=False, n=n: self._load_tabset(n))
+        td = m.addMenu("Delete tab set")
+        for n in d["tabsets"]:
+            td.addAction(n, lambda _c=False, n=n: self._del_tabset(n))
+        m.addSeparator()
+        a = m.addAction("Panel sync")
+        a.setCheckable(True)
+        a.setChecked(self._sync)
+        a.toggled.connect(self._set_sync)
+        m.exec(btn.mapToGlobal(btn.rect().bottomLeft()))
+
+    def _set_sync(self, on: bool): #vers 1
+        self._sync = bool(on)
+        d = nav_store.load()
+        d["sync"] = self._sync
+        nav_store.save(d)
+        self.set_message("Panel sync " + ("on" if on else "off"))
+
+    def _save_tabset(self): #vers 1
+        name, ok = QInputDialog.getText(self._b, "Tab set", "Name")
+        if ok and name.strip():
+            nav_store.save_tabset(name.strip(), self._side["left"]["tabs"], self._side["right"]["tabs"])
+            self.set_message(f"Saved tab set {name.strip()}")
+
+    def _del_tabset(self, name: str): #vers 1
+        d = nav_store.load()
+        d["tabsets"].pop(name, None)
+        nav_store.save(d)
+
+    def _load_tabset(self, name: str): #vers 1
+        """Replace the tabs of both panels."""
+        ts = nav_store.load()["tabsets"].get(name)
+        if not ts:
+            return
+        for side in ("left", "right"):
+            st = self._side[side]
+            paths = [p for p in ts.get(side, []) if os.path.isdir(p)] or ["/"]
+            self._nav = True
+            while st["tabbar"].count():
+                st["tabbar"].removeTab(0)
+            st["tabs"] = list(paths)
+            st["tview"] = [{} for _ in paths]
+            st["cur"] = 0
+            for p in paths:
+                st["tabbar"].addTab(os.path.basename(p.rstrip("/")) or "/")
+            st["tabbar"].setCurrentIndex(0)
+            self._b._twin_navigate(paths[0], side)
+            self._nav = False
+            self._crumbs(side)
+            self._refresh_headers()
 
     def _crumbs(self, side: str): #vers 1
         st = self._side[side]
@@ -338,10 +501,13 @@ class PanelChrome(QObject): #vers 1
     def _new_tab(self, side: str): #vers 1
         st = self._side[side]
         path = self._b._side_path(side) or "/"
+        self._grab(side)
         st["tabs"].append(path)
+        st["tview"].append({})
         self._nav = True
         st["tabbar"].addTab(os.path.basename(path.rstrip("/")) or "/")
         st["tabbar"].setCurrentIndex(len(st["tabs"]) - 1)
+        st["cur"] = len(st["tabs"]) - 1
         self._nav = False
 
     def _close_tab(self, side: str, i: int): #vers 1
@@ -350,19 +516,54 @@ class PanelChrome(QObject): #vers 1
             return
         self._nav = True
         del st["tabs"][i]
+        del st["tview"][i]
         st["tabbar"].removeTab(i)
         self._nav = False
+        st["cur"] = -1
         self._tab_changed(side, st["tabbar"].currentIndex())
 
     def _tab_changed(self, side: str, i: int): #vers 1
         st = self._side[side]
         if self._nav or i < 0 or i >= len(st["tabs"]):
             return
+        self._grab(side)
         self._nav = True
         self._b._twin_navigate(st["tabs"][i], side)
         self._nav = False
+        st["cur"] = i
+        self._drop(side, st["tview"][i])
         self._crumbs(side)
         self._refresh_headers()
+
+    def _grab(self, side: str): #vers 1
+        """Remember sort, selection and scroll of the tab being left."""
+        st = self._side[side]
+        i = st.get("cur", -1)
+        if not 0 <= i < len(st["tview"]):
+            return
+        tree = self._b._side_tree(side)
+        h = tree.header()
+        st["tview"][i] = {
+            "sort": (h.sortIndicatorSection(), h.sortIndicatorOrder()) if h.isSortIndicatorShown() else None,
+            "sel": [it.data(0, Qt.ItemDataRole.UserRole) for it in tree.selectedItems()],
+            "scroll": tree.verticalScrollBar().value()}
+
+    def _drop(self, side: str, v: dict): #vers 1
+        """Restore sort, selection and scroll of a tab."""
+        if not v:
+            return
+        tree = self._b._side_tree(side)
+        if v.get("sort"):
+            tree.sortByColumn(*v["sort"])
+        want = set(v.get("sel") or [])
+        if want:
+            tree.clearSelection()
+            walk = QTreeWidgetItemIterator(tree)
+            while walk.value():
+                if walk.value().data(0, Qt.ItemDataRole.UserRole) in want:
+                    walk.value().setSelected(True)
+                walk += 1
+        tree.verticalScrollBar().setValue(v.get("scroll", 0))
 
     def _refresh_headers(self): #vers 1
         act = self._active()
@@ -430,7 +631,11 @@ class PanelChrome(QObject): #vers 1
                 f"[Bytes {sb:,} / {total:,}  ( {_fmt_size(sb)} / {_fmt_size(total)} )]")
 
     def _refresh(self): #vers 1
-        """Counts bar, selection lines, drive buttons."""
+        """Counts bar, selection lines, drive buttons, .info icons."""
+        for side in self._side:
+            tree = self._b._side_tree(side)
+            if tree is not None and self._info:
+                amiga_info.apply_icons(tree)
         if not self._enabled:
             return
         self._counts.setText(self._count_text())
@@ -438,13 +643,37 @@ class PanelChrome(QObject): #vers 1
             st["info"].setText(self._sel_text(side))
         self._drive_buttons()
 
-    def _drive_buttons(self): #vers 1
+    def set_info(self, on: bool): #vers 1
+        """Show or hide .info icons in the lists."""
+        self._info = bool(on)
+        for side in self._side:
+            tree = self._b._side_tree(side)
+            if tree is not None:
+                amiga_info.apply_icons(tree) if self._info else amiga_info.restore_icons(tree)
+
+    def recolour(self): #vers 1
+        """Corner button SVG icons take the button text colour."""
+        for st in self._side.values():
+            for g, name in st.get("corner", []):
+                col = g.palette().buttonText().color().name()
+                try:
+                    from apps.methods.imgfactory_svg_icons import SVGIconFactory
+                    g.setIcon(getattr(SVGIconFactory, name)(12, col))
+                    g.setIconSize(QSize(12, 12))
+                except Exception:
+                    pass
+
+    def _drive_buttons(self, force=False): #vers 3
+        """Left drive column (only when the button bank is hidden)."""
         st = self._side.get("left")
         if st is None or "drive_lay" not in st:
             return
+        bank = getattr(self._host, "_bank", None)
+        st["drives"].setVisible(self._enabled and not (bank is not None and bank.isVisibleTo(self._host)))
         dl = st["drive_lay"]
-        sig = tuple(v.rootPath() for v in QStorageInfo.mountedVolumes())
-        if st.get("drive_sig") == sig:
+        ents = drive_list.entries()
+        sig = tuple(e[1] for e in ents)
+        if st.get("drive_sig") == sig and not force:
             return
         st["drive_sig"] = sig
         while dl.count():
@@ -452,27 +681,16 @@ class PanelChrome(QObject): #vers 1
             if w:
                 w.deleteLater()
         n = 0
-        for v in QStorageInfo.mountedVolumes():
-            root = v.rootPath()
-            fs = bytes(v.fileSystemType()).decode(errors="ignore")
-            if not (v.isValid() and v.isReady()) or fs in _SKIP_FS or root.startswith(("/proc", "/sys", "/dev", "/boot", "/var", "/snap")):
-                continue
-            name = v.displayName() or os.path.basename(root.rstrip("/")) or "/"
-            if root == "/":
-                name = "/"
-            bg, fg = _DRIVE_COLOURS[n % len(_DRIVE_COLOURS)]
-            g = _small(name[:9], f"{root}  ({fs})", 70, 24)
+        for label, root, tip, kind in ents:
+            g = _small(label, tip, 70, 24)
+            if kind == "mark":
+                bg, fg = PURPLE, "#ffffff"
+            else:
+                bg, fg = _DRIVE_COLOURS[n % len(_DRIVE_COLOURS)]
+                n += 1
             g.setStyleSheet(f"QPushButton {{ background:{bg}; color:{fg}; font-weight:bold; padding:0 3px; min-width:0; }}")
             g.clicked.connect(lambda _c=False, r=root: self._go(self._active(), r))
             dl.addWidget(g)
-            n += 1
-            if n >= 12:
-                break
-        if n == 0:
-            for name, root in (("/", "/"), ("Home", os.path.expanduser("~"))):
-                g = _small(name, root, 70, 24)
-                g.clicked.connect(lambda _c=False, r=root: self._go(self._active(), r))
-                dl.addWidget(g)
         dl.addStretch()
 
     def set_message(self, msg: str): #vers 1
@@ -499,23 +717,26 @@ class PanelChrome(QObject): #vers 1
 )
                 self._old_hdr[side] = tree.header().styleSheet()
                 tree.header().setStyleSheet(HDR_CSS)
-                self._old_hbar = tree.horizontalScrollBarPolicy()
-                tree.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+                self._hp[side] = HeaderPaint(tree)
+                self._hp[side].show()
             elif not on and side in self._old_delegate:
                 tree.setItemDelegate(self._old_delegate.pop(side))
                 tree.setStyleSheet(self._old_style.pop(side))
                 tree.header().setStyleSheet(self._old_hdr.pop(side, ""))
-                tree.setHorizontalScrollBarPolicy(getattr(self, "_old_hbar", Qt.ScrollBarPolicy.ScrollBarAsNeeded))
+                hp = self._hp.pop(side, None)
+                if hp is not None:
+                    hp.hide()
+                    hp.deleteLater()
             tree.viewport().update()
-        if on and not hasattr(self, "_old_host_style"):
-            self._old_host_style = self._host.styleSheet()
-            self._host.setStyleSheet(self._old_host_style + TIP_CSS)
-        elif not on and hasattr(self, "_old_host_style"):
-            self._host.setStyleSheet(self._old_host_style)
-            del self._old_host_style
+        ss = self._host.styleSheet()
+        if on and TIP_CSS not in ss:
+            self._host.setStyleSheet(ss + TIP_CSS)
+        elif not on and TIP_CSS in ss:
+            self._host.setStyleSheet(ss.replace(TIP_CSS, ""))
         sb = getattr(self._host, "_status_bar", None)
         if sb is not None:
             sb.setStyleSheet(f"padding:2px 6px; background:{PURPLE}; color:#ffffff;" if on else "padding:2px 6px;")
+        self._drive_buttons(True)
         if on:
             self._refresh_headers()
             self._tick.start()

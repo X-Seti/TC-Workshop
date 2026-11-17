@@ -4,24 +4,7 @@
 - Nov 16 2026 - Panel icons (ribbon, tree, menus, view buttons) use the theme colour and update on theme change.
 - Nov 16 2026 - Copy column: Dry run toggle; Mirror and Clone only list what they would do.
 - Nov 16 2026 - Copy column: Archive (tar.gz, tar.xz, tar.zst, zip, 7z), Connect to another computer (sshfs), Verify (rsync checksum). Connect untested here.
-- Nov 17 2026 - Amiga Style: Dopus button bank under panels; Settings > Button Bank tick, bar colour, button config. Colours from the Workbench 256 palette (custom allowed). New methods/button_bank.py, wb_palette.py.
-- Nov 17 2026 - App Settings: new Style tab (Default / Amiga Workbench preset, bevelled controls, Amiga title bar). New theme amiga_workbench and methods/ui_style.py.
-- Nov 17 2026 - Amiga Workbench preset sets all fonts to Topaz New (bundled Topaznew.ttf).
-- Nov 17 2026 - Fonts: added Topaz a500 / a1200, TopazPlus, MicroKnight, MicroKnight Plus, P0T-NOoDLE, mOsOul to the font list.
-- Nov 17 2026 - Fonts: Ruby 8 / 12 / 15 converted from AmiKit bitmap fonts to TTF and added to the font list.
-- Nov 17 2026 - Amiga preset: Workbench gadget images (title bar, checkbox, arrows) from AmiKit ColdNowee skin. Check licence before release.
-- Nov 17 2026 - Amiga title bar: blue bar, Dopus style close/zoom/depth gadgets drawn in code, header bevels, buttons sized from font; TC bank shows corner mark when right click has an action.
-- Nov 17 2026 - Title bar: every button now uses App Settings title bar height/button size (was fixed 35/40 px). Amiga bar is always Workbench blue.
-- Nov 17 2026 - TC bank: buttons with a right-click action get Worker style turned-down corner (from Worker 6.0.0 button.cc).
-- Nov 17 2026 - Title bar: one normalise pass gives every button the same height (settings value, never shorter than the text); icon-only buttons same width.
-- Nov 17 2026 - Amiga gadgets drawn at the full title bar button size, so close, zoom and depth match the other buttons.
-- Nov 17 2026 - Amiga gadgets painted over the whole button (style margins made them short); zoom and depth now touch.
-- Nov 17 2026 - Amiga preset: bevelled scroll bars, vertical and horizontal, with Workbench arrow buttons at both ends.
-- Nov 17 2026 - Scroll bar arrow buttons now win over the theme rules that hid them; shown with Amiga preset or bevels on.
-- Nov 17 2026 - TC Workshop: centre copy column hides while the bottom button bar shows; copy next/previous arrows added to the Files ribbon.
-- Nov 17 2026 - TC Amiga Style: counts bar, message line, panel headers, breadcrumbs, tabs, path buttons, selection line, drive column, gadget strip, bank tools row, orange selection, blue folders. New methods/panel_chrome.py.
-- Nov 17 2026 - TC: P R H A N gadgets sit beside the horizontal scroll bar (Dopus place); tooltips readable (yellow, black text) in Amiga style.
-- Nov 17 2026 - TC button bank: Button height setting (Auto or px); drag buttons in the editor to swap, Ctrl+drag to copy.
-- Nov 17 2026 - TC button bank: Columns and Rows settings (1-16 by 1-12); buttons keep their row and column when resized.
-- Nov 17 2026 - TC: path buttons share the address row; T toggles full text path. Column headers readable under Amiga Style.
-- Nov 17 2026 - TC: column header colours set on the header itself so theme resets cannot hide them.
+- Nov 17 2026 - List text size setting; Shift/Ctrl+wheel zooms lists. Dolphin-style right-click: Open With, Copy Location, Duplicate, Move to Wastebin, KDE service menus.
+- Nov 17 2026 - Right-click: Move to ../, Rotate/Flip, Convert To (PNG, JPG, BMP, WEBP, TIFF), Set as Desktop Background.
+- Nov 17 2026 - Tabs keep sort, selection and scroll. Tools bank: RotL, RotR, ToPNG, ToJPG, Wallpap, Up ../; more image actions in bank config.
+- Nov 17 2026 - Amiga check box and combo arrow now SVG; icons/amiga PNGs unused, safe to delete (ColdNowee licence).

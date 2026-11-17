@@ -73,13 +73,15 @@ import shlex
 import shutil
 from pathlib import Path
 
-from PyQt6.QtCore import QEvent, QMimeData, QPoint, QProcess, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QMimeData, QPoint, QProcess, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QDrag, QPainter, QPolygon
 from apps.methods.wb_palette import WB39, wb_hex
 from PyQt6.QtWidgets import (QColorDialog, QComboBox, QDialog, QGridLayout, QHBoxLayout,
-                             QInputDialog, QLabel, QLineEdit, QMessageBox, QPushButton,
+                             QFrame, QInputDialog, QLabel, QScrollArea, QLineEdit, QMessageBox, QPushButton,
                              QVBoxLayout, QWidget)
 
+_DRIVE_PENS = [("#ffffff", "#000000"), ("#ff8800", "#000000"), ("#0055aa", "#ffffff"), ("#000000", "#ffffff"),
+               ("#cc3344", "#ffffff"), ("#44aa66", "#000000"), ("#ffee44", "#000000")]
 COLS = 6          # default grid
 ROWS = 4
 CONFIG_PATH = Path.home() / ".config" / "TC-Workshop" / "button_bank.json"
@@ -92,8 +94,58 @@ ACTIONS = {
     "home": "Home folder", "info": "Properties", "refresh": "Refresh", "search": "Search",
     "open": "Open archive / image", "eject": "Eject", "archive": "Archive", "mirror": "Mirror",
     "clone": "Clone", "connect": "Connect to computer", "dry": "Dry run toggle",
-    "verify": "Verify toggle", "cmd": "Run command ({F} file, {D} folder)",
+    "verify": "Verify toggle", "compare": "Compare panels", "bulkrename": "Bulk rename",
+    "checksum": "Checksum / verify", "dupes": "Find duplicates", "splitjoin": "Split / join file",
+    "chmod": "Touch / chmod", "imgpeek": "IMG contents", "install": "Install to other panel (backup)",
+    "rotl": "Rotate image left", "rotr": "Rotate image right", "flipx": "Flip image horizontal",
+    "flipy": "Flip image vertical", "topng": "Convert image to PNG", "tojpg": "Convert image to JPG",
+    "tobmp": "Convert image to BMP", "wallpaper": "Set as desktop background", "moveup": "Move to ../",
+    "restore": "Undo last install", "macro": "Macro: actions split by ; (! = shell)", "cmd": "Run command ({F} file, {D} folder)",
 }
+
+FILE_ACTIONS = {"compare": "compare_panels", "bulkrename": "bulk_rename", "checksum": "checksum",
+                "dupes": "find_duplicates", "splitjoin": "split_join", "chmod": "chmod_touch"}
+
+
+IMAGE_RUN = {"rotl": ("rot", "ccw"), "rotr": ("rot", "cw"), "flipx": ("rot", "flipx"), "flipy": ("rot", "flipy"),
+             "topng": ("conv", "png"), "tojpg": ("conv", "jpg"), "tobmp": ("conv", "bmp"),
+             "wallpaper": ("", ""), "moveup": ("", "")}
+
+ACTION_ICONS = {
+    "all": "hex_select_all_icon", "none": "select_none_icon", "copy": "copy_icon", "copyback": "copy_icon",
+    "move": "export_icon", "delete": "delete_icon", "rename": "get_rename_icon", "mkdir": "get_new_folder_icon",
+    "parent": "get_up_icon", "root": "folder_icon", "home": "get_home_icon", "info": "info_icon",
+    "refresh": "get_refresh_icon", "search": "search_icon", "open": "open_icon", "eject": "eject_drive_icon",
+    "archive": "compress_icon", "mirror": "mirror_icon", "clone": "duplicate_icon", "connect": "get_link_icon",
+    "dry": "check_icon", "verify": "verify_disc_icon", "compare": "merge_files_icon", "bulkrename": "edit_icon",
+    "checksum": "hex_hash_icon", "dupes": "duplicate_check_icon", "splitjoin": "split_faces_icon", "chmod": "lock_icon",
+    "imgpeek": "package_icon", "install": "import_icon", "restore": "backup_now_icon",
+    "rotl": "rotate_ccw_icon", "rotr": "rotate_cw_icon", "flipx": "flip_horz_icon", "flipy": "flip_vert_icon",
+    "topng": "convert_icon", "tojpg": "convert_icon", "tobmp": "convert_icon", "wallpaper": "get_image_icon",
+    "moveup": "get_up_icon",
+    "macro": "get_terminal_icon", "cmd": "get_terminal_icon",
+}
+
+
+def IMAGE_BUTTONS() -> list: #vers 1
+    """Default image buttons for the Tools bank."""
+    b, g, o, ink = wb_hex(5), wb_hex(2), wb_hex(7), wb_hex(16)
+    return [_btn("RotL", b, "rotl", fg="#ffffff"), _btn("RotR", b, "rotr", fg="#ffffff"),
+            _btn("ToPNG", g, "topng", fg=ink), _btn("ToJPG", g, "tojpg", fg=ink),
+            _btn("Wallpap", o, "wallpaper"), _btn("Up ../", b, "moveup", fg="#ffffff")]
+
+
+def action_icon(act: str, color: str, size: int = 14): #vers 1
+    """SVG icon for a bank action, or None."""
+    name = ACTION_ICONS.get(act)
+    if not name:
+        return None
+    try:
+        from apps.methods.imgfactory_svg_icons import SVGIconFactory
+        fn = getattr(SVGIconFactory, name, None)
+        return fn(size, color) if fn else None
+    except Exception:
+        return None
 
 
 def _btn(label, bg, act, act2="", fg=None, cmd=""): #vers 1
@@ -115,8 +167,14 @@ def default_config() -> dict: #vers 1
         [_btn("Info", b, "info", fg=w), _btn("Home", b, "home", "refresh", w), _btn("Refresh", g, "refresh", fg=ink),
          _btn("", g, ""), _btn("", g, ""), _btn("", g, "")],
     ]
+    tools = [_btn("Compare", b, "compare", fg=w), _btn("BulkRen", y, "bulkrename", fg=red), _btn("Checksum", g, "checksum", fg=ink),
+             _btn("Dupes", o, "dupes"), _btn("Split", g, "splitjoin", fg=ink), _btn("Chmod", g, "chmod", fg=ink)]
+    tools += [_btn("IMG", b, "imgpeek", fg=w), _btn("Install", o, "install"), _btn("Undo", r, "restore", fg=w)]
+    tools += IMAGE_BUTTONS()
+    tools += [_btn("", g, "") for _ in range(9)]
     return {"unlocked": False, "amiga": False, "bank": 0,
-            "banks": [{"name": "Bank 1", "buttons": [x for row in rows for x in row]}]}
+            "banks": [{"name": "Bank 1", "buttons": [x for row in rows for x in row]},
+                      {"name": "Tools", "buttons": tools}]}
 
 
 def grid_size(cfg: dict) -> tuple: #vers 1
@@ -145,6 +203,28 @@ def load_config() -> dict: #vers 1
         with open(CONFIG_PATH, "r", encoding="utf-8") as f:
             cfg = json.load(f)
         if cfg.get("banks"):
+            if not cfg.get("tools_bank"):
+                cfg["tools_bank"] = True
+                if not any(k.get("name") == "Tools" for k in cfg["banks"]):
+                    cols, rows = grid_size(cfg)
+                    new = [_btn("", wb_hex(0), "") for _ in range(cols * rows)]
+                    for i, btn in enumerate(default_config()["banks"][1]["buttons"]):
+                        r, c = divmod(i, COLS)
+                        if r < rows and c < cols:
+                            new[r * cols + c] = btn
+                    cfg["banks"].append({"name": "Tools", "buttons": new})
+                save_config(cfg)
+            if not cfg.get("image_bank"):
+                cfg["image_bank"] = True
+                cols, rows = grid_size(cfg)
+                for bank in cfg["banks"]:
+                    if bank.get("name") == "Tools":
+                        for i, btn in enumerate(IMAGE_BUTTONS(), 9):
+                            r, c = divmod(i, COLS)
+                            k = r * cols + c
+                            if r < rows and c < cols and k < len(bank["buttons"]) and not bank["buttons"][k].get("act"):
+                                bank["buttons"][k] = btn
+                save_config(cfg)
             return cfg
     except (OSError, ValueError):
         pass
@@ -232,6 +312,36 @@ def run_action(b, act: str, cmd: str = ""): #vers 1
         b._twin_connect()
     elif act in ("dry", "verify"):
         b._copy_col._btns[act].toggle()
+    elif act == "macro" and cmd:
+        for step in [x.strip() for x in cmd.split(";") if x.strip()]:
+            if step.startswith("!"):
+                run_action(b, "cmd", step[1:].strip())
+            elif step in ACTIONS and step != "macro":
+                run_action(b, step)
+    elif act == "imgpeek":
+        from apps.methods.img_peek import peek_img
+        peek_img(b)
+    elif act in ("install", "restore"):
+        import apps.methods.mod_install as mi
+        getattr(mi, act)(b)
+    elif act in IMAGE_RUN:
+        import apps.methods.image_actions as ia
+        sel = _selected(b, side)
+        imgs = [p for p in sel if ia.is_image(p)]
+        if act == "moveup":
+            ia.move_up(sel, b._refresh_all_panels, b)
+        elif act == "wallpaper":
+            if imgs:
+                ia.set_wallpaper(imgs[0], b)
+        elif imgs:
+            kind, arg = IMAGE_RUN[act]
+            if kind == "rot":
+                ia.rotate_images(imgs, arg, b._refresh_all_panels, b)
+            else:
+                ia.convert_images(imgs, arg, b._refresh_all_panels, b)
+    elif act in FILE_ACTIONS:
+        import apps.methods.file_actions as fa
+        getattr(fa, FILE_ACTIONS[act])(b)
     elif act == "cmd" and cmd:
         sel = _selected(b, side)
         f = sel[0] if sel else ""
@@ -302,8 +412,9 @@ class BankStyle: #vers 1
 class BankButton(QPushButton): #vers 2
     """Bank button; right click action shows a Worker style turned-down corner."""
     bar = "#aaaaaa"
+    themed = False
 
-    def paintEvent(self, ev): #vers 2
+    def paintEvent(self, ev): #vers 3
         super().paintEvent(ev)
         if not self.property("act2"):
             return
@@ -313,11 +424,12 @@ class BankButton(QPushButton): #vers 2
             return
         p = QPainter(self)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(self.bar))
+        pal = self.palette()
+        p.setBrush(pal.window().color() if self.themed else QColor(self.bar))
         p.drawPolygon(QPolygon([QPoint(w - dw, 0), QPoint(w, 0), QPoint(w, dw)]))
-        p.setBrush(QColor("#ffffff"))
+        p.setBrush(pal.light().color() if self.themed else QColor("#ffffff"))
         p.drawPolygon(QPolygon([QPoint(w - dw, 0), QPoint(w - dw, dw - 1), QPoint(w - 1, dw - 1)]))
-        p.setPen(QColor("#333333"))
+        p.setPen(pal.mid().color() if self.themed else QColor("#333333"))
         p.drawLine(w - dw, 0, w - dw, dw - 1)
         p.drawLine(w - dw, dw - 1, w - 1, dw - 1)
         p.drawLine(w - dw, 0, w - 1, dw - 1)
@@ -332,14 +444,75 @@ class ButtonBank(QWidget): #vers 1
         self._browser = browser
         self._cfg = load_config()
         self.setObjectName("ButtonBank")
-        self._grid = QGridLayout(self)
-        self._grid.setContentsMargins(3, 3, 3, 3)
+        outer = QHBoxLayout(self)
+        outer.setContentsMargins(3, 3, 3, 3)
+        outer.setSpacing(3)
+        self._drives = QScrollArea()
+        self._drives.setFrameShape(QFrame.Shape.NoFrame)
+        self._drives.setWidgetResizable(True)
+        self._drives.setFixedWidth(84)
+        self._drives.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._dbox = QWidget()
+        self._dlay = QVBoxLayout(self._dbox)
+        self._dlay.setContentsMargins(0, 0, 0, 0)
+        self._dlay.setSpacing(2)
+        self._drives.setWidget(self._dbox)
+        outer.addWidget(self._drives)
+        cells = QWidget()
+        self._grid = QGridLayout(cells)
+        self._grid.setContentsMargins(0, 0, 0, 0)
         self._grid.setSpacing(3)
+        outer.addWidget(cells, 1)
+        self.go = None
+        self._dsig = None
+        self._dtimer = QTimer(self)
+        self._dtimer.timeout.connect(self.refresh_drives)
+        self._dtimer.start(3000)
         self._rebuild()
+        self.refresh_drives()
 
-    def _rebuild(self): #vers 1
-        """Draw the current bank."""
-        self.setStyleSheet(f"#ButtonBank {{ background:{self._cfg.get('bar', wb_hex(0))}; }}")
+    def refresh_drives(self, force=False): #vers 1
+        """Drive and bookmark buttons at the left of the bank."""
+        from apps.methods import drive_list
+        ents = drive_list.entries()
+        am = bool(self._cfg.get("amiga"))
+        sig = (tuple(e[1] for e in ents), am)
+        if sig == self._dsig and not force:
+            return
+        self._dsig = sig
+        while self._dlay.count():
+            w = self._dlay.takeAt(0).widget()
+            if w:
+                w.deleteLater()
+        n = 0
+        for label, root, tip, kind in ents:
+            g = QPushButton(label)
+            g.setToolTip(tip)
+            g.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            self._size(g)
+            g.setStyleSheet(self._theme_css(g))
+            if am:
+                bg, fg = ("#880088", "#ffffff") if kind == "mark" else _DRIVE_PENS[n % len(_DRIVE_PENS)]
+                n += 0 if kind == "mark" else 1
+                g.setStyleSheet(BankStyle.amiga_css(fg, bg))
+            g.clicked.connect(lambda _c=False, r=root: self._go(r))
+            self._dlay.addWidget(g)
+        self._dlay.addStretch()
+
+    def _go(self, path: str): #vers 1
+        """Active panel goes to a drive or bookmark."""
+        side = _active_side(self._browser)
+        if self.go:
+            self.go(side, path)
+        else:
+            self._browser._twin_navigate(path, side)
+
+    def _rebuild(self): #vers 2
+        """Draw the current bank; Amiga colours only with Amiga Style, else theme colours."""
+        am = bool(self._cfg.get("amiga"))
+        self._extra = None
+        self.refresh_drives(True)
+        self.setStyleSheet(f"#ButtonBank {{ background:{self._cfg.get('bar', wb_hex(0))}; }}" if am else "")
         while self._grid.count():
             w = self._grid.takeAt(0).widget()
             if w:
@@ -350,7 +523,15 @@ class ButtonBank(QWidget): #vers 1
         for i, spec in enumerate(banks[idx]["buttons"][:cols * rows]):
             b = BankButton(spec.get("label", ""))
             b.bar = self._cfg.get('bar', wb_hex(0))
-            b.setStyleSheet(BankStyle.amiga_css(spec.get("fg", wb_hex(16)), spec.get("bg", wb_hex(0))))
+            b.themed = not am
+            ico = action_icon(spec.get("act", ""), spec.get("fg", wb_hex(16)) if am else self.palette().buttonText().color().name())
+            if ico is not None and spec.get("label"):
+                b.setIcon(ico)
+                b.setIconSize(QSize(14, 14))
+            if am:
+                b.setStyleSheet(BankStyle.amiga_css(spec.get("fg", wb_hex(16)), spec.get("bg", wb_hex(0))))
+            else:
+                b.setStyleSheet(self._theme_css(b))
             self._size(b)
             b.setProperty("act", spec.get("act", ""))
             b.setProperty("act2", spec.get("act2", ""))
@@ -360,7 +541,7 @@ class ButtonBank(QWidget): #vers 1
             self._grid.addWidget(b, i // cols, i % cols)
         nb = QPushButton(f"{banks[idx]['name']} >")
         self._size(nb)
-        nb.setStyleSheet(BankStyle.amiga_css(wb_hex(16), wb_hex(0)))
+        nb.setStyleSheet(BankStyle.amiga_css(wb_hex(16), wb_hex(0)) if am else self._theme_css(nb))
         nb.clicked.connect(self._switch_bank)
         tools = 3 if cols >= 5 else 0
         self._grid.addWidget(nb, rows, 0, 1, cols - tools)
@@ -371,9 +552,27 @@ class ButtonBank(QWidget): #vers 1
             t.setToolTip(tip)
             t.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             self._size(t)
-            t.setStyleSheet(BankStyle.amiga_css(wb_hex(16), wb_hex(0)))
+            t.setStyleSheet(BankStyle.amiga_css(wb_hex(16), wb_hex(0)) if am else self._theme_css(t))
             t.clicked.connect(lambda _c=False, f=fn: f())
             self._grid.addWidget(t, rows, cols - 3 + n)
+
+    def _theme_css(self, b) -> str: #vers 1
+        """Theme mode button style: small padding, exact height from Settings (beats theme min/max)."""
+        h = int(self._cfg.get("height", 0))
+        if h > 0:
+            h = max(8, h - self._box_extra())
+        hh = f"min-height:{h}px; max-height:{h}px;" if h > 0 else f"min-height:{max(22, b.fontMetrics().height() + 8)}px;"
+        return f"QPushButton {{ font-size:10pt; padding:0 4px; {hh} }}"
+
+    def _box_extra(self) -> int: #vers 1
+        """Pixels the theme adds around min-height (borders)."""
+        if getattr(self, "_extra", None) is None:
+            probe = QPushButton("X", self)
+            probe.setStyleSheet("QPushButton { font-size:10pt; padding:0 4px; min-height:20px; max-height:20px; }")
+            probe.ensurePolished()
+            self._extra = max(0, probe.sizeHint().height() - 20)
+            probe.deleteLater()
+        return self._extra
 
     def _size(self, b): #vers 1
         """Fixed height from Settings, or fitted to the font."""
@@ -381,7 +580,7 @@ class ButtonBank(QWidget): #vers 1
         if h > 0:
             b.setFixedHeight(h)
         else:
-            b.setMinimumHeight(max(24, b.fontMetrics().height() + 12))
+            b.setMinimumHeight(max(22, b.fontMetrics().height() + 8))
 
     def _edit(self): #vers 1
         """Open the button editor."""
@@ -389,6 +588,10 @@ class ButtonBank(QWidget): #vers 1
         if dlg.exec():
             cfg = dlg.config()
             cfg["amiga"] = self._cfg.get("amiga", True)
+            cfg["show_bank"] = self._cfg.get("show_bank", True)
+            for k in ("show_info", "list_pt"):
+                if k in self._cfg:
+                    cfg[k] = self._cfg[k]
             self.apply_config(cfg)
 
     def _bar_colour(self): #vers 1
