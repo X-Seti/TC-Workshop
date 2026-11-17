@@ -9,7 +9,7 @@ pip install -r requirements.txt
 python3 launch.py [folder]
 ```
 
-Requires Python 3.10+ and PyQt6. rsync is needed for Mirror and Clone. 7z is needed to open archives. udisksctl (or pkexec) mounts ISO / IMG images.
+Requires Python 3.10+ and PyQt6. rsync is needed for Mirror and Clone. 7z is needed to open and create zip / 7z archives. sshfs is needed for Connect. udisksctl (or pkexec) mounts ISO / IMG images.
 
 ## Features
 
@@ -18,6 +18,9 @@ Requires Python 3.10+ and PyQt6. rsync is needed for Mirror and Clone. 7z is nee
 - Mirror: update missing or older files in the next panel; extra files go to Trash or are deleted
 - Clone: the next panel becomes an exact copy of the first panel's folder
 - rsync does the work with a progress dialog; permission errors offer a retry as root (pkexec)
+- Archive: the selection or the whole folder into the next panel as tar.gz, tar.xz, tar.zst, zip or 7z (retry as root on permission errors)
+- Connect: mount another computer with sshfs (user@host:/folder, ssh key or agent login) in a panel; Mirror, Clone and copy then move files between computers; Eject unmounts
+- Dry run lists what Mirror or Clone would do; Verify compares checksums for safe transfers
 - Open: extract zip, 7z, rar, tar files to a cache folder, or mount ISO / IMG read-only; Eject undoes it
 - Copy, cut, paste, rename, delete to Trash, undo, drag and drop, audio preview, file properties
 - Path fields show a short path; click one to see the full path
