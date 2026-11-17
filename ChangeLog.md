@@ -24,3 +24,4 @@
 - Nov 17 2026 - TC button bank: Button height setting (Auto or px); drag buttons in the editor to swap, Ctrl+drag to copy.
 - Nov 17 2026 - TC button bank: Columns and Rows settings (1-16 by 1-12); buttons keep their row and column when resized.
 - Nov 17 2026 - TC: path buttons share the address row; T toggles full text path. Column headers readable under Amiga Style.
+- Nov 17 2026 - TC: column header colours set on the header itself so theme resets cannot hide them.

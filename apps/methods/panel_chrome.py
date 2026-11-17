@@ -47,6 +47,8 @@ RED = wb_hex(142)
 BLUE = wb_hex(3)
 GREY = "#aaaaaa"
 PURPLE = "#880088"
+HDR_CSS = (f"QHeaderView::section {{ color:#000000; background:{GREY}; padding:2px 4px; border:2px solid;"
+           " border-color:#ffffff #555555 #555555 #ffffff; }")
 TIP_CSS = "QToolTip { background:#ffffaa; color:#000000; border:1px solid #000000; padding:2px; }"
 ORANGE = "#f0a030"
 _SKIP_FS = {"tmpfs", "devtmpfs", "squashfs", "overlay", "efivarfs", "proc", "sysfs", "cgroup2", "ramfs"}
@@ -110,6 +112,7 @@ class PanelChrome(QObject): #vers 1
         self._nav = False
         self._old_delegate = {}
         self._old_style = {}
+        self._old_hdr = {}
         self._tick = QTimer(self)
         self._tick.setSingleShot(True)
         self._tick.setInterval(150)
@@ -493,13 +496,15 @@ class PanelChrome(QObject): #vers 1
                 self._old_style[side] = tree.styleSheet()
                 tree.setItemDelegate(DirDelegate(tree))
                 tree.setStyleSheet(tree.styleSheet() + f"QTreeWidget::item:selected {{ background:{ORANGE}; color:#000000; }}"
-                                + f"QHeaderView::section {{ color:#000000; background:{GREY}; padding:2px 4px; border:2px solid;"
-                                  f" border-color:#ffffff #555555 #555555 #ffffff; }}")
+)
+                self._old_hdr[side] = tree.header().styleSheet()
+                tree.header().setStyleSheet(HDR_CSS)
                 self._old_hbar = tree.horizontalScrollBarPolicy()
                 tree.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
             elif not on and side in self._old_delegate:
                 tree.setItemDelegate(self._old_delegate.pop(side))
                 tree.setStyleSheet(self._old_style.pop(side))
+                tree.header().setStyleSheet(self._old_hdr.pop(side, ""))
                 tree.setHorizontalScrollBarPolicy(getattr(self, "_old_hbar", Qt.ScrollBarPolicy.ScrollBarAsNeeded))
             tree.viewport().update()
         if on and not hasattr(self, "_old_host_style"):
