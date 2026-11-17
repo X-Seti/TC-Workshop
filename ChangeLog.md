@@ -8,3 +8,4 @@
 - Nov 17 2026 - Right-click: Move to ../, Rotate/Flip, Convert To (PNG, JPG, BMP, WEBP, TIFF), Set as Desktop Background.
 - Nov 17 2026 - Tabs keep sort, selection and scroll. Tools bank: RotL, RotR, ToPNG, ToJPG, Wallpap, Up ../; more image actions in bank config.
 - Nov 17 2026 - Amiga check box and combo arrow now SVG; icons/amiga PNGs unused, safe to delete (ColdNowee licence).
+- Nov 17 2026 - Right-click: service-menu submenu (Root Actions) shown once, not repeated.
