@@ -33,6 +33,8 @@
     "ribbon:Files/Refresh": "",
     "ribbon:Files/Switch to single panel view": "",
     "ribbon:Files/W1 left | W2 right \u2192 click: W1 top / W2 bottom": "",
-    "ribbon:Files/Toggle: tabs full / split / tree full": ""
+    "ribbon:Files/Toggle: tabs full / split / tree full": "",
+    "ribbon:Files/Copy selected to the next panel": "",
+    "ribbon:Files/Copy selected to the previous panel": ""
   }
 }
