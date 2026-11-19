@@ -1,0 +1,16 @@
+AmiDock configuration
+OPTIONS: FLASHONCLICK SHOWSIZEBORDER 
+NEWDOCK:  0 703 Neues Dock
+DRAGBAR: Sys:Prefs/Presets/AmiDock/def_masterbar
+ICONAREA: Sys:Prefs/Presets/AmiDock/def_masterbackground
+ORIENTATION: HORIZONTAL
+NAMELINES: ONE
+SNAPTO: NONE
+NEWCATEGORY: Vorgabe-Kategorie
+ICON: SYS:Utilities/ACTION
+ICON: SYS:Utilities/Amplifier/AMPlifier
+ICON: SYS:Tools/EditPad
+ICON: SYS:Utilities/MultiView
+ICON: SYS:Utilities/PlayCD
+ICON: SYS:System/Shell_VNC
+ICON: SYS:Tools/Unarc

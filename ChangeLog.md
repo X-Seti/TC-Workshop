@@ -9,3 +9,68 @@
 - Nov 17 2026 - Tabs keep sort, selection and scroll. Tools bank: RotL, RotR, ToPNG, ToJPG, Wallpap, Up ../; more image actions in bank config.
 - Nov 17 2026 - Amiga check box and combo arrow now SVG; icons/amiga PNGs unused, safe to delete (ColdNowee licence).
 - Nov 17 2026 - Right-click: service-menu submenu (Root Actions) shown once, not repeated.
+- Nov 17 2026 - Open As: TXD, COL, Model Workshop from right-click and Tools bank buttons; texture conversion via TXD Workshop. Launches the sibling workshop repos.
+- Nov 17 2026 - .info icons: name.info row hidden when name exists; its icon shows on name. Lone .info files stay visible.
+- Nov 17 2026 - Ribbon S button: gif, png, jpg and other images show as thumbnails in the lists; thumb_px in button_bank.json sets size.
+- Nov 17 2026 - Right-click: Always Open .ext With (remembered per file type, used on double-click), Save As copy.
+- Nov 17 2026 - Open ADF and HDF (OFS/FFS, RDB partitions) read in code; LHA / LZH open via 7z. Double-click opens them. PFS3 not supported.
+- Nov 17 2026 - Glow (OS 3.5+) .info icons decoded, normal and selected images; tested on AmiKit icons.
+- Nov 17 2026 - .info files follow their file on copy, move, delete and rename. Properties shows icon, OS data and .info data; edit default tool, tool types, stack.
+- Nov 17 2026 - Disk info tab (ADF/HDF volumes, free space, boot block). Disk images menu (B): new blank ADF, pack folder to ADF, write opened disk back (needs amitools).
+- Nov 17 2026 - Snapshot: folder column widths remembered (B menu). File types (B menu): patterns with double-click command and right-click actions, Opus style.
+- Nov 17 2026 - Icon window: Workbench style free icons, .info positions, snapshot. Open via right-click Open as Icon Window or B menu.
+- Nov 17 2026 - Disk images: Mount as folder, Mount live (FUSE, amifuse, PFS3 ok), eject offers ADF write-back. Live mount untested here; needs amifuse + fuse2.
+- Nov 17 2026 - Ribbon copy arrows replaced by one toggle arrow right of the Go button; flips copy direction, used by the bank Copy button.
+- Nov 17 2026 - List columns fit their content on each folder open; Name takes the spare width. Skipped when a snapshot holds widths.
+- Nov 17 2026 - Right-click a folder: Bookmark as button; right-click a bookmark button: Remove. Buttons show in bank and drive column.
+- Nov 17 2026 - Classic .info icons use the real WB 3.9 AGA 256 colour palette (as DP5 Workshop); all pens, not 8. Output matches DP5 decode.
+- Nov 17 2026 - NewIcon (IM1=) icons shown. B menu: Icon palette (WB 3.9, WB 3.9 XL, MagicWB, AGA 16, OCS) for classic icons, remembered.
+- Nov 17 2026 - Drag and drop: plain drop copies, Shift moves, no dialog; empty space drops into the pane folder. Name clash adds copy. Panel address bars now follow navigation.
+- Nov 17 2026 - Search: subfolders (recursive) or this folder only, optional folder names, searches the active pane, double-click a result to go there.
+- Nov 17 2026 - Refresh keeps each panel's folder, open subfolders, selection and scroll (was reset after delete). Delete confirm lists the file names.
+- Nov 17 2026 - Delete requester: names and sizes left, icon right; Move to trash, Delete, Cancel. Folder sizes counted.
+- Nov 17 2026 - Delete requester shows the .info icon, or the TC Workshop icon when the item has none.
+- Nov 17 2026 - Views per pane: Details, Icons, Compact (Vw button), Tree toggle (Tr), ".." row on top. Setting remembered per folder.
+- Nov 17 2026 - Remembers panes, tabs, open subfolders, selection and scroll per folder across sessions.
+- Nov 17 2026 - Folders open inside the pane you used, also back, forward, up, home. Right-click folder: Open in new tab.
+- Nov 17 2026 - Icon and compact view: double-click no longer crashes; navigation runs after the click ends.
+- Nov 17 2026 - Right-click on empty space in any pane view gives Paste, New Folder, Select All, Refresh; paste goes into the active pane's folder.
+- Nov 17 2026 - Open With menu now has Remember choice (on by default); picking an app saves it for that file type, double-click uses it.
+- Nov 17 2026 - Settings: KDE icons, font and colours for lists, read from kdeglobals. Each pane shows drive size, used and free at the bottom.
+- Nov 17 2026 - Files and folders without a .info show the default icon from Env-Archive/Sys (def_Drawer, def_Project, def_Tool, by extension).
+- Nov 17 2026 - Rename works in the right pane; it used the left pane's selection only.
+- Nov 17 2026 - Right pane: icon and compact views now mark it active; panel copy keeps existing files by renaming the copy.
+- Nov 17 2026 - Settings: Install Amiga icons in KDE; TC Amiga icon theme, .info mime type and thumbnailer for Dolphin and the desktop.
+- Nov 17 2026 - Icon and compact views accept file drops from Dolphin or the desktop and drag files out; Shift moves.
+- Nov 17 2026 - Amiga KDE icons are a Settings tick. Dragging takes a file's .info along and refreshes after a file manager moves files.
+- Nov 17 2026 - Click-hold on an item drags only that item; empty space drags a selection rectangle, like Dolphin.
+- Nov 17 2026 - Dropping files from Dolphin or the desktop onto icon and compact views works; the no-drop pointer is gone.
+- Nov 17 2026 - Drags show the dragged icons and names; drag starts from the visible list, fixing the invisible drag and no-drop pointer.
+- Nov 17 2026 - Morosa subsystem stage 1: Amiga m68k command line programs run natively via vamos; AmiSys: maps to a folder.
+- Nov 17 2026 - Morosa stage 1: right-click an Installer or AmigaDOS script, Show installer steps. Reads Commodore Installer and Execute scripts; runs nothing.
+- Nov 17 2026 - Morosa stage 2: AmigaDOS script engine (morosa_shell); right-click script, Run script in Morosa. BestWB installer runs into AmiSys.
+- Nov 17 2026 - Morosa stage 2: Commodore Installer engine, ADF volume finder, .Z unpack. Right-click OS disk folder: Install Workbench to AmiSys. OS 3.2 script runs headless.
+- Nov 17 2026 - Morosa stage 3: own 68000/68020 CPU core (apps/core/morosa_cpu.py); tools/morosa_cpu_diff.py checks it against Musashi.
+- Nov 17 2026 - Morosa CPU: models 68000-68060 integer sets, MOVEC, CAS, CHK2, MOVE16, per-model exception frames, stack banks. FPU and MMU still to do.
+- Nov 17 2026 - Morosa FPU (apps/core/morosa_fpu.py): 68881/68882/040/060 instruction set, double precision. Each chip gets its own file. MMU next.
+- Nov 17 2026 - Morosa MMU (apps/core/morosa_mmu.py): 68030 PMMU and 68040/060 table walk, transparent translation, PTEST/PLPA. Bus errors not restartable.
+- Nov 17 2026 - Morosa native run: hunk loader, exec/dos/utility/locale libraries on own CPU; OS 3.2 C commands run. vamos removed. Dir, Info, Status, Assign need DosList.
+- Nov 17 2026 - Morosa DosList, packets, timer.device, disk libraries: Dir, Info, Assign, Version, Copy, MD5Sum work. Fixed RawDoFmt A3 and seglist BPTR. Status needs process list.
+- Nov 17 2026 - Morosa graphics, intuition, icon libraries; Qt display (morosa_display.py) shows windows and sends mouse/key events. Status lists the running command. RequestChoice works. Gadgets, BOOPSI, gadtools missing.
+- Nov 17 2026 - Morosa hardware: CIA 8520, Paula, Blitter, Copper, Denise (OCS/ECS), Agnus and A500-style machine presets. Bare-metal code runs with copper, bitplanes, interrupts. AGA, disk, keyboard pending.
+- Nov 17 2026 - Morosa floppy: ADF drive, MFM encode/decode, Paula disk DMA with sync, read and write, CIA drive lines.
+- Nov 17 2026 - Morosa input: keyboard serial handshake via CIA-A, mouse counters and buttons, joystick port.
+- Nov 17 2026 - Morosa audio: Paula channels run per line with DMA fetch, interrupts and 44.1kHz stereo sample buffer.
+- Nov 17 2026 - Morosa glue: Gary timeout, Ramsey control/version, Gayle ID wired into A3000, A4000, A600, A1200.
+- Nov 17 2026 - Morosa screen: Qt window runs a hardware Amiga with video, keyboard, mouse and audio output.
+- Nov 17 2026 - Morosa Lisa: AGA 24-bit palette, eight planes, HAM8, EHB, dual playfield, FMODE fetch; A1200/A4000/CD32 start.
+- Nov 17 2026 - Morosa Akiko: CD32 ID, chunky-to-planar, 24C08 NVRAM over I2C, mapped at 0xB80000. CD transfer pending.
+- Nov 17 2026 - Morosa CDTV: DMAC registers, 6525 TPI with interrupt latch, mapped at 0xE90000. CD controller pending.
+- Nov 17 2026 - Morosa memory: sparse paged fast RAM (16MB costs 64K idle); A4000D, A4000T presets; motherboard RAM at 0x07000000.
+- Nov 17 2026 - Morosa presets take a cpu override, e.g. A4000T with 68060.
+- Nov 17 2026 - Morosa RTC: RP5C01 (A3000, A4000) and MSM6242B (A2000, A500+) at 0xDC0000, host time, writable.
+- Nov 17 2026 - Morosa Zorro: Zorro II and III autoconfig chains, RAM boards, shutup, address assignment.
+- Nov 17 2026 - Morosa IDE: ATA disks on HDF images, Gayle (A600, A1200) and A4000 mapping, interrupts. PCMCIA pending.
+- Nov 17 2026 - Morosa SCSI: disk target on HDF images (inquiry, read, write, capacity, sense). Host adapters pending.
+- Nov 17 2026 - Morosa boot: ROM load mirrors 256K images, boot() takes stack and start from ROM vectors.
+- Nov 17 2026 - Morosa launcher: dialog for preset, CPU, RAM, ROM, ADF and HDF; starts the machine window.

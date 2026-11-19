@@ -7,6 +7,7 @@ Drive List - Mounted drives and bookmarks as (label, path, tip, kind) entries.
 
 ##Methods list -
 # entries
+# mark_menu
 
 import os
 
@@ -36,3 +37,11 @@ def entries(max_drives: int = 12, max_marks: int = 8) -> list: #vers 1
         p = b["path"]
         out.append(((os.path.basename(p.rstrip("/")) or "/")[:9], p, "Bookmark: " + p, "mark"))
     return out
+
+
+def mark_menu(w, root: str, done) -> None: #vers 1
+    """Right-click on a bookmark button: remove it."""
+    from PyQt6.QtWidgets import QMenu
+    m = QMenu(w)
+    m.addAction("Remove bookmark button", lambda: (nav_store.remove_bookmark(root), done()))
+    m.exec(w.mapToGlobal(w.rect().bottomLeft()))

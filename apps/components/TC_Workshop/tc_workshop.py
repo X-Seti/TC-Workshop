@@ -90,9 +90,53 @@ class TCWorkshop(RibbonIconsMixin, RibbonMixin, GUIWorkshop):  #vers 1
         self._chrome = PanelChrome(self.browser, self)
         self._chrome.attach()
         self._chrome._info = self._info_wanted()
+        self.browser.info_pairs = self._chrome._info
+        self._chrome._thumbs = bool(self._bank._cfg.get("thumbs"))
+        self._chrome._thumb_px = int(self._bank._cfg.get("thumb_px", 48))
         from apps.methods import kde_actions
-        self.browser.extend_context_menu = lambda m, paths: kde_actions.extend_menu(
-            m, paths, self.browser._refresh_all_panels, self.browser)
+        from apps.methods import filetypes, open_with, open_workshop
+
+        def _ctx(m, paths):
+            both = list(paths)
+            if getattr(self.browser, "info_pairs", False):          # a file's .info goes with it
+                both += [p + ".info" for p in paths if os.path.isfile(p + ".info") and not p.lower().endswith(".info")]
+            kde_actions.extend_menu(m, both, self.browser._refresh_all_panels, self.browser)
+            open_workshop.extend_menu(m, paths, self.browser)
+            filetypes.extend_menu(m, paths)
+            from apps.methods import amiga_disk
+            if len(paths) == 1 and amiga_disk.is_disk(paths[0]):
+                d = paths[0]
+                m.addSeparator()
+                m.addAction("Mount as folder").triggered.connect(lambda _c=False: self.browser._open_disk_path(d, False))
+                m.addAction("Mount live (FUSE)").triggered.connect(lambda _c=False: self.browser._open_disk_path(d, True))
+                m.addAction("Mount live writable (FUSE)").triggered.connect(lambda _c=False: self.browser._open_disk_path(d, True, True))
+                m.addSeparator()
+            dirs = [p for p in paths if os.path.isdir(p)]
+            if len(dirs) == 1:
+                from apps.methods import nav_store
+                d = dirs[0].rstrip("/") or "/"
+                if d in [b["path"] for b in nav_store.load()["bookmarks"]]:
+                    m.addAction("Remove bookmark button").triggered.connect(lambda _c=False: self._mark(d, False))
+                else:
+                    m.addAction("Bookmark as button").triggered.connect(lambda _c=False: self._mark(d, True))
+                m.addAction("Open in new tab").triggered.connect(lambda _c=False: self._chrome._new_tab(self._chrome._active(), dirs[0]))
+                m.addAction("Open as Icon Window").triggered.connect(lambda _c=False, d=dirs[0]: self._icon_window(d))
+            open_with.extend_menu(m, paths, self.browser._refresh_all_panels, self.browser)
+            from apps.methods import morosa, morosa_dialog
+            if len(paths) == 1:
+                from apps.methods import morosa_formats
+                if morosa_formats.classify(paths[0]) in ("installer", "dos-script"):
+                    m.addAction("Show installer steps").triggered.connect(lambda _c=False, p=paths[0]: morosa_dialog.show_steps(self, p))
+                if morosa_formats.classify(paths[0]) == "installer":
+                    m.addAction("Run installer in Morosa").triggered.connect(lambda _c=False, p=paths[0]: morosa_dialog.run_installer(self, p, [os.path.dirname(os.path.dirname(p))]))
+                if morosa_formats.classify(paths[0]) == "dos-script":
+                    m.addAction("Run script in Morosa").triggered.connect(lambda _c=False, p=paths[0]: morosa_dialog.run_script(self, p))
+            if len(paths) == 1 and os.path.isdir(paths[0]) and morosa_dialog.find_install(paths[0]):
+                m.addAction("Install Workbench to AmiSys (Morosa)").triggered.connect(lambda _c=False, p=paths[0]: morosa_dialog.install_os(self, p))
+            if len(paths) == 1 and morosa.is_exe(paths[0]):
+                m.addAction("Run in Morosa").triggered.connect(lambda _c=False, p=paths[0]: morosa_dialog.run(self, p))
+        self.browser.extend_context_menu = _ctx
+        self.browser.nav_hook = self._chrome.nav
         from apps.methods.list_zoom import ListZoom
         self._zoom = ListZoom(self._list_zoom, self)
         for sd in ("left", "right"):
@@ -100,21 +144,19 @@ class TCWorkshop(RibbonIconsMixin, RibbonMixin, GUIWorkshop):  #vers 1
         self._bank.go = self._chrome._go
         self._chrome.set_enabled(bool(self._bank._cfg.get("amiga")))
         self._sync_copy_column()
+        from apps.methods import kde_look
+        kde_look.set_theme(kde_look.config()["icons"])
+        self._chrome.restore_session()
+        QApplication.instance().aboutToQuit.connect(self._chrome._save_open_folders)
 
-    def _build_ribbons(self): #vers 2
-        """The browser's own toolbar buttons become the Files ribbon, plus copy arrows."""
+    def _build_ribbons(self): #vers 3
+        """The browser's own toolbar buttons become the Files ribbon, """
         rb = self.ribbon_toolbar("Files")
         self.browser.adopt_toolbar(rb)
-        from apps.methods.imgfactory_svg_icons import get_arrow_left_icon, get_arrow_right_icon
         rb.addSeparator()
-        for fn, fwd, tip in ((get_arrow_right_icon, True, "Copy selected to the next panel"),
-                             (get_arrow_left_icon, False, "Copy selected to the previous panel")):
-            b = QPushButton()
-            self.browser._tag_icon(b, fn)
-            b.setToolTip(tip)
-            b.setMaximumSize(32, 32)
-            b.clicked.connect(lambda _c=False, f=fwd: self.browser._twin_copy(f))
-            rb.addWidget(b)
+        self._thumb_btn = self.ribbon_button(rb, "get_image_icon", "Image thumbnails (S)", self._set_thumbs,
+                                             checkable=True, text="S")
+        self._thumb_btn.setChecked(bool(self._bank._cfg.get("thumbs")))
 
     def _sync_copy_column(self): #vers 2
         """Centre copy column only when the bottom button bar is hidden."""
@@ -136,6 +178,10 @@ class TCWorkshop(RibbonIconsMixin, RibbonMixin, GUIWorkshop):  #vers 1
         if aps is not None and not (bank is not None and bank._cfg.get("amiga")):
             from apps.methods.ui_style import scroll_arrows_css
             self.setStyleSheet(self.styleSheet() + scroll_arrows_css(aps.get_theme_colors()))
+        from apps.methods import kde_look
+        kc = kde_look.config()
+        if any(kc.values()):
+            self.setStyleSheet(self.styleSheet() + kde_look.css(kc))
         if bank is not None and int(bank._cfg.get("list_pt", 0)) > 0:
             pt = int(bank._cfg["list_pt"])
             self.setStyleSheet(self.styleSheet() + f"\nQTreeView, QTreeWidget {{ font-size:{pt}pt; }} QHeaderView {{ font-size:{pt}pt; }}")
@@ -160,8 +206,37 @@ class TCWorkshop(RibbonIconsMixin, RibbonMixin, GUIWorkshop):  #vers 1
         """Browser messages go to the status bar."""
         self._set_status(message)
 
-    def _open_path(self, path: str): #vers 2
-        """Docked in IMG Factory: its editor for the file; else desktop default."""
+    def _mark(self, path: str, add: bool): #vers 1
+        """Add or remove a folder bookmark button."""
+        from apps.methods import nav_store
+        (nav_store.add_bookmark if add else nav_store.remove_bookmark)(path)
+        self._bank.refresh_drives(True)
+        self._chrome._drive_buttons(True)
+
+    def _icon_window(self, folder: str): #vers 1
+        """Workbench style icon window of a folder."""
+        from apps.methods import icon_window
+
+        def ctx(m, paths):
+            from apps.methods import filetypes, kde_actions, open_with, open_workshop
+            kde_actions.extend_menu(m, paths, None, self.browser)
+            open_workshop.extend_menu(m, paths, self.browser)
+            open_with.extend_menu(m, paths, None, self.browser)
+            filetypes.extend_menu(m, paths)
+        icon_window.open_for(folder, self._open_path, ctx)
+
+    def _open_path(self, path: str): #vers 5
+        """Remembered app for the type; else IMG Factory editor when docked; else desktop default."""
+        from apps.methods import open_with
+        if open_with.run_default(path):
+            return
+        from apps.methods import morosa, morosa_dialog
+        if morosa.is_exe(path):
+            morosa_dialog.run(self, path)
+            return
+        if path.lower().endswith(('.adf', '.hdf', '.lha', '.lzh')):
+            self.browser._twin_open_item()
+            return
         mw = getattr(self, "main_window", None)
         if mw is not None and hasattr(mw, "load_file_unified"):
             mw.load_file_unified(path)
@@ -187,6 +262,14 @@ class TCWorkshop(RibbonIconsMixin, RibbonMixin, GUIWorkshop):  #vers 1
         save_config(self._bank._cfg)
         self._apply_theme()
         self._set_status(f"List text {self._bank._cfg['list_pt']} pt")
+
+    def _set_thumbs(self, on=None): #vers 1
+        """S ribbon button: image thumbnails in the lists."""
+        from apps.methods.button_bank import save_config
+        on = self._thumb_btn.isChecked() if on is None else bool(on)
+        self._bank._cfg["thumbs"] = on
+        save_config(self._bank._cfg)
+        self._chrome.set_thumbs(on, int(self._bank._cfg.get("thumb_px", 48)))
 
     def _info_wanted(self) -> bool: #vers 1
         """Show .info icons setting; follows Amiga Style until set once."""
@@ -285,6 +368,21 @@ class TCWorkshop(RibbonIconsMixin, RibbonMixin, GUIWorkshop):  #vers 1
         zrow.addWidget(zoom_sp)
         zrow.addStretch()
         lay.addLayout(zrow)
+        from apps.methods import kde_look
+        kc = kde_look.config()
+        krow = QHBoxLayout()
+        k_icons, k_font, k_cols = QCheckBox("KDE icons"), QCheckBox("KDE font"), QCheckBox("KDE colours")
+        for cb, key in ((k_icons, "icons"), (k_font, "font"), (k_cols, "colours")):
+            cb.setChecked(kc[key])
+            cb.setToolTip("Taken from ~/.config/kdeglobals")
+            krow.addWidget(cb)
+        krow.addStretch()
+        lay.addLayout(krow)
+        from apps.methods import amiga_kde
+        a_tick = QCheckBox("Use Amiga icons on the system (KDE)")
+        a_tick.setToolTip("Icon theme TC Amiga, .info thumbnails and file type for Dolphin and the desktop")
+        a_tick.setChecked(amiga_kde.installed())
+        lay.addWidget(a_tick)
         lay.addStretch()
         state = {"bar": self._bank._cfg.get("bar", "#909495")}
 
@@ -316,6 +414,17 @@ class TCWorkshop(RibbonIconsMixin, RibbonMixin, GUIWorkshop):  #vers 1
             self._set_amiga(tick.isChecked())
             self._set_bank(bank_tick.isChecked())
             self._set_info(info_tick.isChecked())
+            if a_tick.isChecked() != amiga_kde.installed():
+                self._set_status(amiga_kde.install() if a_tick.isChecked() else amiga_kde.remove())
+            nk = {"icons": k_icons.isChecked(), "font": k_font.isChecked(), "colours": k_cols.isChecked()}
+            if nk != kde_look.config():
+                kde_look.save(nk)
+                kde_look.set_theme(nk["icons"])
+                if not nk["icons"]:
+                    for sd in ("left", "right"):
+                        kde_look.restore_icons(self.browser._side_tree(sd))
+                self._set_amiga(self._bank._cfg.get("amiga", False))
+                self._chrome._tick.start()
             if zoom_sp.value() != self._list_pt():
                 self._bank._cfg["list_pt"] = zoom_sp.value()
                 save_config(self._bank._cfg)

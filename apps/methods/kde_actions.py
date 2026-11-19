@@ -1,4 +1,4 @@
-#this belongs in apps/methods/kde_actions.py - Version: 1
+#this belongs in apps/methods/kde_actions.py - Version: 2
 # X-Seti - November 17 2026 - TC Workshop - KDE Actions.
 
 """
@@ -152,7 +152,7 @@ def _apps_for(mime: str) -> list:  #vers 1
     return res[:24]
 
 
-def extend_menu(menu: QMenu, paths: list, refresh=None, parent=None):  #vers 3
+def extend_menu(menu: QMenu, paths: list, refresh=None, parent=None):  #vers 4
     """Add Dolphin style entries for the selected paths to a context menu."""
     paths = [p for p in paths if p and os.path.exists(p)]
     if not paths:
@@ -161,10 +161,19 @@ def extend_menu(menu: QMenu, paths: list, refresh=None, parent=None):  #vers 3
     mime = _db.mimeTypeForFile(paths[0]).name()
     apps = _apps_for(mime)
     if apps:
+        from apps.methods import open_with
         ow = menu.addMenu("Open With")
+        rem = QAction("Remember choice for this type", ow)
+        rem.setCheckable(True)
+        rem.setChecked(open_with.remember_on())
+        rem.toggled.connect(open_with.set_remember)
         for name, icon, cmd in apps:
             a = ow.addAction(QIcon.fromTheme(icon), name)
-            a.triggered.connect(lambda _c=False, c=cmd, n=name, i=icon: _exec_run(c, paths, n, i))
+            a.triggered.connect(lambda _c=False, c=cmd, n=name, i=icon: (
+                open_with.set_default(paths[0], c) if rem.isChecked() and len(paths) == 1 else None,
+                _exec_run(c, paths, n, i)))
+        ow.addSeparator()
+        ow.addAction(rem)
     loc = menu.addAction("Copy Location")
     loc.triggered.connect(lambda: QGuiApplication.clipboard().setText("\n".join(paths)))
     dup = menu.addAction("Duplicate Here")

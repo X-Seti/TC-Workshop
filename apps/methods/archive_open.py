@@ -100,6 +100,8 @@ def eject(info: dict): #vers 1
     """Unmount a mounted image or delete an extracted cache folder."""
     if info['method'] == 'cache':
         shutil.rmtree(info['path'], ignore_errors=True)
+    elif info['method'] == 'done':
+        pass
     elif info['method'] == 'sshfs':
         fm = shutil.which('fusermount3') or shutil.which('fusermount')
         subprocess.run([fm, '-u', info['path']], check=True, timeout=60)

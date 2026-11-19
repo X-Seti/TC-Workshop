@@ -100,6 +100,7 @@ ACTIONS = {
     "rotl": "Rotate image left", "rotr": "Rotate image right", "flipx": "Flip image horizontal",
     "flipy": "Flip image vertical", "topng": "Convert image to PNG", "tojpg": "Convert image to JPG",
     "tobmp": "Convert image to BMP", "wallpaper": "Set as desktop background", "moveup": "Move to ../",
+    "txdws": "Open in TXD Workshop", "colws": "Open in COL Workshop", "modelws": "Open in Model Workshop",
     "restore": "Undo last install", "macro": "Macro: actions split by ; (! = shell)", "cmd": "Run command ({F} file, {D} folder)",
 }
 
@@ -122,9 +123,15 @@ ACTION_ICONS = {
     "imgpeek": "package_icon", "install": "import_icon", "restore": "backup_now_icon",
     "rotl": "rotate_ccw_icon", "rotr": "rotate_cw_icon", "flipx": "flip_horz_icon", "flipy": "flip_vert_icon",
     "topng": "convert_icon", "tojpg": "convert_icon", "tobmp": "convert_icon", "wallpaper": "get_image_icon",
-    "moveup": "get_up_icon",
+    "moveup": "get_up_icon", "txdws": "txd_workshop_icon", "colws": "col_workshop_icon", "modelws": "edit_model_icon",
     "macro": "get_terminal_icon", "cmd": "get_terminal_icon",
 }
+
+
+def WORKSHOP_BUTTONS() -> list: #vers 1
+    """Default workshop buttons for the Tools bank."""
+    return [_btn("TXD", wb_hex(5), "txdws", fg="#ffffff"), _btn("COL", wb_hex(5), "colws", fg="#ffffff"),
+            _btn("Model", wb_hex(5), "modelws", fg="#ffffff")]
 
 
 def IMAGE_BUTTONS() -> list: #vers 1
@@ -170,8 +177,8 @@ def default_config() -> dict: #vers 1
     tools = [_btn("Compare", b, "compare", fg=w), _btn("BulkRen", y, "bulkrename", fg=red), _btn("Checksum", g, "checksum", fg=ink),
              _btn("Dupes", o, "dupes"), _btn("Split", g, "splitjoin", fg=ink), _btn("Chmod", g, "chmod", fg=ink)]
     tools += [_btn("IMG", b, "imgpeek", fg=w), _btn("Install", o, "install"), _btn("Undo", r, "restore", fg=w)]
-    tools += IMAGE_BUTTONS()
-    tools += [_btn("", g, "") for _ in range(9)]
+    tools += IMAGE_BUTTONS() + WORKSHOP_BUTTONS()
+    tools += [_btn("", g, "") for _ in range(6)]
     return {"unlocked": False, "amiga": False, "bank": 0,
             "banks": [{"name": "Bank 1", "buttons": [x for row in rows for x in row]},
                       {"name": "Tools", "buttons": tools}]}
@@ -225,6 +232,17 @@ def load_config() -> dict: #vers 1
                             if r < rows and c < cols and k < len(bank["buttons"]) and not bank["buttons"][k].get("act"):
                                 bank["buttons"][k] = btn
                 save_config(cfg)
+            if not cfg.get("ws_bank"):
+                cfg["ws_bank"] = True
+                cols, rows = grid_size(cfg)
+                for bank in cfg["banks"]:
+                    if bank.get("name") == "Tools":
+                        for i, btn in enumerate(WORKSHOP_BUTTONS(), 15):
+                            r, c = divmod(i, COLS)
+                            k = r * cols + c
+                            if r < rows and c < cols and k < len(bank["buttons"]) and not bank["buttons"][k].get("act"):
+                                bank["buttons"][k] = btn
+                save_config(cfg)
             return cfg
     except (OSError, ValueError):
         pass
@@ -266,6 +284,8 @@ def run_action(b, act: str, cmd: str = ""): #vers 1
         tree.selectAll()
     elif act == "none":
         tree.clearSelection()
+    elif act == "copy" and not getattr(b, "_copy_forward", True):
+        b._copy_selected_files(_other(side), side)
     elif act == "copy":
         b._copy_selected_files(side, _other(side))
     elif act == "copyback":
@@ -324,6 +344,11 @@ def run_action(b, act: str, cmd: str = ""): #vers 1
     elif act in ("install", "restore"):
         import apps.methods.mod_install as mi
         getattr(mi, act)(b)
+    elif act in ("txdws", "colws", "modelws"):
+        import apps.methods.open_workshop as ow
+        sel = [p for p in _selected(b, side) if os.path.isfile(p)]
+        if sel:
+            ow.open_in(act[:-2], sel[0], b)
     elif act in IMAGE_RUN:
         import apps.methods.image_actions as ia
         sel = _selected(b, side)
@@ -496,6 +521,9 @@ class ButtonBank(QWidget): #vers 1
                 n += 0 if kind == "mark" else 1
                 g.setStyleSheet(BankStyle.amiga_css(fg, bg))
             g.clicked.connect(lambda _c=False, r=root: self._go(r))
+            if kind == "mark":
+                g.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+                g.customContextMenuRequested.connect(lambda _p, r=root, w=g: drive_list.mark_menu(w, r, lambda: self.refresh_drives(True)))
             self._dlay.addWidget(g)
         self._dlay.addStretch()
 
@@ -589,7 +617,7 @@ class ButtonBank(QWidget): #vers 1
             cfg = dlg.config()
             cfg["amiga"] = self._cfg.get("amiga", True)
             cfg["show_bank"] = self._cfg.get("show_bank", True)
-            for k in ("show_info", "list_pt"):
+            for k in ("show_info", "list_pt", "thumbs", "thumb_px"):
                 if k in self._cfg:
                     cfg[k] = self._cfg[k]
             self.apply_config(cfg)

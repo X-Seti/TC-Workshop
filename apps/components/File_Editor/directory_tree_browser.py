@@ -1,4 +1,4 @@
-#this belongs in apps/components/File_Editor/directory_tree_browser.py - Version: 16
+#this belongs in apps/components/File_Editor/directory_tree_browser.py - Version: 26
 # X-Seti - January10 2026 - IMG Factory 1.6 - Complete Directory Tree Browser
 """
 COMPLETE DIRECTORY TREE BROWSER
@@ -835,6 +835,8 @@ class DirectoryTreeBrowser(QWidget):
             # so it's safe to reuse the exact same handler here.
             self._second_tree.itemExpanded.connect(self._on_tree_item_expanded)
             self._second_tree._browser = self
+            from apps.methods import pane_views
+            self._second_tree.itemDoubleClicked.connect(lambda it, _c: pane_views.activate(self, self._second_tree, it))
             self._setup_tree_dragdrop(self._second_tree, 'right')
             right_layout.addWidget(self._second_tree)
 
@@ -913,7 +915,7 @@ class DirectoryTreeBrowser(QWidget):
         else:
             self._copy_selected_files(second, first)
 
-    def _copy_selected_files(self, src_side: str = 'left', dst_side: str = 'right'): #vers 3
+    def _copy_selected_files(self, src_side: str = 'left', dst_side: str = 'right'): #vers 4
         """Copy selected files from one panel to the other."""
         try:
             src_tree = self._side_tree(src_side)
@@ -930,9 +932,10 @@ class DirectoryTreeBrowser(QWidget):
             for item in selected:
                 src = item.data(0, Qt.ItemDataRole.UserRole)
                 if src and os.path.exists(src):
-                    dst = os.path.join(dst_path, os.path.basename(src))
+                    from apps.methods.dragdrop_functions import unique_name
+                    dst = unique_name(os.path.join(dst_path, os.path.basename(src.rstrip(os.sep))))
                     if os.path.isdir(src):
-                        shutil.copytree(src, dst)
+                        shutil.copytree(src, dst, symlinks=True)
                     else:
                         shutil.copy2(src, dst)
                     copied_dests.append(dst)
@@ -1159,9 +1162,9 @@ class DirectoryTreeBrowser(QWidget):
             self._opened(second, prev, mp, 'sshfs')
         self._run_job(cmd, f"Connecting to {target}...", fin)
 
-    def _twin_open_item(self): #vers 1
+    def _twin_open_item(self): #vers 2
         """Open the selected archive (extracted copy) or mount the selected ISO / IMG."""
-        from PyQt6.QtWidgets import QMessageBox
+        from PyQt6.QtWidgets import QApplication, QMessageBox
         from apps.methods import archive_open
         first, second = self._twin_sides()
         side, path = None, None
@@ -1170,11 +1173,16 @@ class DirectoryTreeBrowser(QWidget):
             if items:
                 side, path = sd, items[0].data(0, Qt.ItemDataRole.UserRole)
                 break
-        k = archive_open.kind(path) if path else None
-        if k is None:
-            QMessageBox.information(self, "Open", "Select an archive (zip, 7z, rar, tar) or an ISO / IMG image.")
-            return
         prev = self._side_path(side)
+        from apps.methods import amiga_disk
+        if path and amiga_disk.is_disk(path):                 # ADF / HDF read in code
+            self._open_disk(side, prev, path, False, False)
+            return
+        k = 'archive' if path and path.lower().endswith('.lha') else (archive_open.kind(path) if path else None)
+        if k is None:
+            QMessageBox.information(self, "Open",
+                                    "Select an archive (zip, 7z, rar, tar, lha), an ISO / IMG image or an ADF / HDF disk.")
+            return
         if k == 'archive':
             got = archive_open.extract_cmd(path)
             if got is None:
@@ -1213,6 +1221,44 @@ class DirectoryTreeBrowser(QWidget):
                 return
         self._opened(side, prev, info['path'], info['method'], info.get('dev'))
 
+    def _open_disk_path(self, path: str, live: bool, write: bool = False): #vers 1
+        """Open an ADF / HDF as folder copy or live FUSE mount; side found by its folder."""
+        folder = os.path.realpath(os.path.dirname(path))
+        for sd in self._twin_sides():
+            if os.path.realpath(self._side_path(sd) or "") == folder:
+                self._open_disk(sd, self._side_path(sd), path, live, write)
+                return
+        first = self._twin_sides()[0]
+        self._open_disk(first, self._side_path(first), path, live, write)
+
+    def _open_disk(self, side: str, prev: str, path: str, live: bool, write: bool): #vers 1
+        """Folder copy (extract) or live amifuse mount of a disk image into a panel."""
+        from PyQt6.QtWidgets import QApplication, QMessageBox
+        from apps.methods import amiga_disk, amiga_mount, archive_open
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            if live:
+                got = amiga_mount.mount(path, write)
+                self._opened(side, prev, got['path'], 'amifuse')
+                self._opened_items[-1].update(image=path, mounts=got['mounts'])
+                return
+            dest = os.path.join(archive_open._CACHE, 'archives', os.path.basename(path))
+            shutil.rmtree(dest, ignore_errors=True)
+            amiga_disk.extract(path, dest)
+        except (amiga_disk.DiskError, OSError, RuntimeError) as e:
+            QApplication.restoreOverrideCursor()
+            if not live and "live mount" in str(e) and not amiga_mount.ready():
+                if QMessageBox.question(self, "Open", f"{e}\nMount live now?") == QMessageBox.StandardButton.Yes:
+                    self._open_disk(side, prev, path, True, False)
+                return
+            QMessageBox.warning(self, "Open", f"{'Mount' if live else 'Read'} failed:\n{e}")
+            return
+        finally:
+            QApplication.restoreOverrideCursor()
+        self._opened(side, prev, dest, 'cache')
+        self._opened_items[-1]['image'] = path
+        self._opened_items[-1]['sig'] = amiga_mount.signature(dest)
+
     def _opened(self, side: str, prev: str, folder: str, method: str, dev=None): #vers 1
         """Remember what was opened and show it in the panel."""
         self._opened_items = getattr(self, '_opened_items', [])
@@ -1231,11 +1277,26 @@ class DirectoryTreeBrowser(QWidget):
         for info in list(items):
             try:
                 self._twin_navigate(info['prev'], info['side'])
+                self._eject_disk(info)
                 archive_open.eject(info)
                 items.remove(info)
             except Exception as e:
                 QMessageBox.warning(self, "Eject", f"{info['path']}\n{e}")
         self.log_message("Ejected")
+
+    def _eject_disk(self, info: dict): #vers 1
+        """Unmount live disks; offer to write a changed ADF folder back."""
+        from PyQt6.QtWidgets import QMessageBox
+        from apps.methods import adf_write, amiga_mount
+        if info['method'] == 'amifuse':
+            for mp in info['mounts']:
+                amiga_mount.unmount(mp)
+            info['method'] = 'done'
+        elif info.get('sig') is not None and info['image'].lower().endswith('.adf') \
+                and amiga_mount.signature(info['path']) != info['sig'] and adf_write.available():
+            if QMessageBox.question(self, "Eject", f"Write changes into {os.path.basename(info['image'])}?") \
+                    == QMessageBox.StandardButton.Yes:
+                adf_write.write_back(info['path'], info['image'])
 
     def _twin_navigate(self, path: str, side: str): #vers 1
         """Navigate a specific twin panel side to a path"""
@@ -1283,28 +1344,35 @@ class DirectoryTreeBrowser(QWidget):
             import traceback
             traceback.print_exc()
 
-    def _populate_second_tree(self, path: str): #vers 2
+    def _populate_second_tree(self, path: str): #vers 3
         """Populate the second panel tree with the given path"""
         original_tree = self.tree
         try:
             if not hasattr(self, '_second_tree') or not self._second_tree:
                 return
             self._right_current_path = path
+            self._right_addr.setText(path)
             self._second_tree.clear()
             self._setup_tree_columns(self._second_tree, label=os.path.basename(path))
             self.tree = self._second_tree
             self.populate_tree(path)
+            from apps.methods import column_fit
+            column_fit.schedule(self._second_tree, path)
         except Exception as e:
             print(f"Second tree populate error: {e}")
         finally:
             self.tree = original_tree
 
-    def browse_directory(self, path: str): #vers 1
+    def browse_directory(self, path: str): #vers 2
         """Browse to specific directory"""
         if os.path.exists(path) and os.path.isdir(path):
             self.current_path = path
             self.address_bar.setText(path)
+            if getattr(self, '_left_addr', None) is not None:
+                self._left_addr.setText(path)
             self.populate_tree(path)
+            from apps.methods import column_fit
+            column_fit.schedule(self.tree, path)
             self.directory_changed.emit(path)
             if self.history_index < len(self.navigation_history) - 1:
                 self.navigation_history = self.navigation_history[:self.history_index + 1]
@@ -1344,7 +1412,7 @@ class DirectoryTreeBrowser(QWidget):
         self.log_message(f"Using workspace directory as fallback: {workspace_dir}")
 
 
-    def populate_tree(self, root_path: str): #vers 2
+    def populate_tree(self, root_path: str): #vers 3
         """Populate tree with directory contents. Lazy-loading (Aug
         20 2026  own TODO comment: "The folder list
         folders need to be closed, until the folder is opened to show
@@ -1374,6 +1442,8 @@ class DirectoryTreeBrowser(QWidget):
             # left uncalled now, so the whole real tree genuinely
             # starts fully collapsed, root included.
             # root_item.setExpanded(True)
+            from apps.methods import pane_views
+            pane_views.after(self, self.tree, root_path)
             self.log_message(f"Loaded: {root_path}")
         except Exception as e:
             self.log_message(f"Error populating tree: {str(e)}")
@@ -1598,8 +1668,12 @@ class DirectoryTreeBrowser(QWidget):
                 w._dir_tree_selected_file = file_path
 
 
-    def on_item_double_clicked(self, item, column): #vers 5
+    def on_item_double_clicked(self, item, column): #vers 6
         """Handle item double-click — routes to smart editor for known data files."""
+        from apps.methods import pane_views
+        if item.data(0, pane_views.ROLE_UP):
+            pane_views.activate(self, self.tree, item)
+            return
         file_path = item.data(0, Qt.ItemDataRole.UserRole)
         if os.path.isdir(file_path):
             self.browse_directory(file_path)
@@ -1607,7 +1681,7 @@ class DirectoryTreeBrowser(QWidget):
             self.file_opened.emit(file_path)
 
 
-    def show_context_menu(self, position): #vers 9
+    def show_context_menu(self, position): #vers 11
         """Show context menu - tracks which tree triggered it"""
         # Identify which tree sent the signal
         sender = self.sender()
@@ -1615,7 +1689,9 @@ class DirectoryTreeBrowser(QWidget):
         self._active_tree = active_tree
 
         item = active_tree.itemAt(position)
-        if not item:
+        if not item or (item.data(0, Qt.ItemDataRole.UserRole) is None and not item.isHidden()
+                        and item.data(0, Qt.ItemDataRole.UserRole + 50)):
+            self._pane_menu(active_tree, getattr(self, '_ctx_global', None) or active_tree.mapToGlobal(position))
             return
         menu = QMenu(self)
         file_path = item.data(0, Qt.ItemDataRole.UserRole)
@@ -1684,8 +1760,8 @@ class DirectoryTreeBrowser(QWidget):
         menu.addAction(props_action)
         hook = getattr(self, "extend_context_menu", None)       # host adds its own entries
         if hook:
-            hook(menu, [i.data(0, Qt.ItemDataRole.UserRole) for i in active_tree.selectedItems()] or [file_path])
-        menu.exec(active_tree.mapToGlobal(position))
+            hook(menu, [i.data(0, Qt.ItemDataRole.UserRole) for i in active_tree.selectedItems() if not i.isHidden()] or [file_path])
+        menu.exec(getattr(self, '_ctx_global', None) or active_tree.mapToGlobal(position))
 
     def _get_mini_player(self): #vers 1
         """Get (creating once, first time it's needed) the shared
@@ -1788,8 +1864,11 @@ class DirectoryTreeBrowser(QWidget):
         except Exception:
             pass
 
-    def navigate_back(self): #vers 1
+    def navigate_back(self): #vers 2
         """Navigate back in history"""
+        if getattr(self, 'nav_hook', None):
+            self.nav_hook('back')
+            return
         if self.history_index > 0:
             self.history_index -= 1
             path = self.navigation_history[self.history_index]
@@ -1798,8 +1877,11 @@ class DirectoryTreeBrowser(QWidget):
             self.populate_tree(path)
 
 
-    def navigate_forward(self): #vers 1
+    def navigate_forward(self): #vers 2
         """Navigate forward in history"""
+        if getattr(self, 'nav_hook', None):
+            self.nav_hook('forward')
+            return
         if self.history_index < len(self.navigation_history) - 1:
             self.history_index += 1
             path = self.navigation_history[self.history_index]
@@ -1808,16 +1890,22 @@ class DirectoryTreeBrowser(QWidget):
             self.populate_tree(path)
 
 
-    def navigate_up(self): #vers 1
+    def navigate_up(self): #vers 2
         """Navigate to parent directory"""
+        if getattr(self, 'nav_hook', None):
+            self.nav_hook('up')
+            return
         if self.current_path:
             parent = os.path.dirname(self.current_path)
             if parent != self.current_path:
                 self.browse_directory(parent)
 
 
-    def navigate_home(self): #vers 1
+    def navigate_home(self): #vers 2
         """Navigate to home directory"""
+        if getattr(self, 'nav_hook', None):
+            self.nav_hook('home')
+            return
         home_path = os.path.expanduser("~")
         self.browse_directory(home_path)
 
@@ -1831,17 +1919,18 @@ class DirectoryTreeBrowser(QWidget):
             QMessageBox.warning(self, "Invalid Path", f"Path does not exist: {path}")
 
 
-    def create_new_folder(self): #vers 1
-        """Create new folder"""
-        if not self.current_path:
+    def create_new_folder(self): #vers 2
+        """Create new folder in the active pane"""
+        base = self._active_dir()
+        if not base:
             QMessageBox.warning(self, "No Directory", "Navigate to a directory first")
             return
         name, ok = QInputDialog.getText(self, "New Folder", "Folder name:")
         if ok and name:
-            new_path = os.path.join(self.current_path, name)
+            new_path = os.path.join(base, name)
             try:
                 os.makedirs(new_path, exist_ok=False)
-                self.refresh_browser()
+                self._refresh_all_panels()
                 self.log_message(f"Created folder: {name}")
             except FileExistsError:
                 QMessageBox.warning(self, "Exists", f"Folder '{name}' already exists")
@@ -1849,26 +1938,36 @@ class DirectoryTreeBrowser(QWidget):
                 QMessageBox.critical(self, "Error", f"Failed to create folder: {str(e)}")
 
 
-    def copy_files(self): #vers 1
+    def _active_dir(self) -> str: #vers 1
+        """Folder shown in the pane last used."""
+        t = getattr(self, '_active_tree', self.tree)
+        if getattr(self, '_left_addr', None) is None:
+            return self.current_path
+        return self._side_path('right' if t is getattr(self, '_second_tree', None) else 'left')
+
+    def _clip_selection(self, op: str): #vers 1
+        """Remember the active pane's selection for copy or cut."""
+        tree = getattr(self, '_active_tree', self.tree)
+        paths = [i.data(0, Qt.ItemDataRole.UserRole) for i in tree.selectedItems()]
+        paths = [p for p in paths if p]
+        if paths:
+            self.clipboard_files = paths
+            self.clipboard_operation = op
+            self.log_message(f"{'Copied' if op == 'copy' else 'Cut'} {len(paths)} item(s)")
+
+    def copy_files(self): #vers 2
         """Copy selected files to clipboard"""
-        selected_items = self.tree.selectedItems()
-        if selected_items:
-            self.clipboard_files = [item.data(0, Qt.ItemDataRole.UserRole) for item in selected_items]
-            self.clipboard_operation = 'copy'
-            self.log_message(f"Copied {len(self.clipboard_files)} item(s)")
+        self._clip_selection('copy')
 
+    def cut_files(self): #vers 3
+        """Cut selected files; the move happens on paste."""
+        self._clip_selection('cut')
 
-    def cut_files(self): #vers 2
-        selected_items = self.tree.selectedItems()
-        if selected_items:
-            self.clipboard_files = [item.data(0, Qt.ItemDataRole.UserRole) for item in selected_items]
-            self.clipboard_operation = 'cut'
-            # No undo yet — actual move happens on paste
-            self.log_message(f"Cut {len(self.clipboard_files)} item(s)")
-
-
-    def paste_files(self): #vers 2
-        if not self.clipboard_files or not self.current_path:
+    def paste_files(self): #vers 3
+        """Paste into the folder of the pane last used."""
+        from apps.methods.dragdrop_functions import unique_name
+        dest_dir = self._active_dir()
+        if not self.clipboard_files or not dest_dir or not os.path.isdir(dest_dir):
             return
         try:
             undo_entry = {
@@ -1876,60 +1975,89 @@ class DirectoryTreeBrowser(QWidget):
                 'operation': self.clipboard_operation,
                 'sources': self.clipboard_files[:],
                 'destinations': [],
-                'parent': self.current_path
+                'parent': dest_dir
             }
             for src in self.clipboard_files:
                 if not os.path.exists(src):
                     continue
-                dest = os.path.join(self.current_path, os.path.basename(src))
+                if self.clipboard_operation == 'cut' and os.path.dirname(os.path.realpath(src)) == os.path.realpath(dest_dir):
+                    continue
+                dest = unique_name(os.path.join(dest_dir, os.path.basename(src.rstrip(os.sep))))
                 undo_entry['destinations'].append(dest)
                 if self.clipboard_operation == 'copy':
                     if os.path.isdir(src):
-                        shutil.copytree(src, dest)
+                        shutil.copytree(src, dest, symlinks=True)
                     else:
                         shutil.copy2(src, dest)
                 elif self.clipboard_operation == 'cut':
                     shutil.move(src, dest)
-            self.refresh_browser()
-            self.log_message(f"Pasted {len(self.clipboard_files)} item(s)")
-            # Push to undo stack
+            self._refresh_all_panels()
+            self.log_message(f"Pasted {len(undo_entry['destinations'])} item(s)")
             self.undo_stack.append(undo_entry)
-            self.redo_stack.clear()  # Clear redo on new action
+            self.redo_stack.clear()
             if self.clipboard_operation == 'cut':
                 self.clipboard_files = []
         except Exception as e:
             QMessageBox.critical(self, "Paste Error", f"Error: {str(e)}")
 
+    def _pane_menu(self, tree, global_pos): #vers 1
+        """Menu for empty space in a pane: paste, new folder, select all, refresh."""
+        self._active_tree = tree
+        menu = QMenu(self)
+        paste = menu.addAction("Paste")
+        paste.setEnabled(bool(self.clipboard_files))
+        paste.triggered.connect(self.paste_files)
+        menu.addAction("New Folder", self.create_new_folder)
+        menu.addSeparator()
+        menu.addAction("Select All", tree.selectAll)
+        menu.addAction("Refresh", self._refresh_all_panels)
+        menu.exec(global_pos)
 
-    def delete_selected(self): #vers 4
+
+    def delete_selected(self): #vers 7
         active_tree = getattr(self, '_active_tree', self.tree)
         selected_items = active_tree.selectedItems()
         if not selected_items:
             return
-        reply = QMessageBox.question(
-            self, "Move to Trash",
-            f"Move {len(selected_items)} item(s) to trash?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
-        )
-        if reply == QMessageBox.StandardButton.Yes:
-            try:
+        from apps.methods import delete_dialog
+        from apps.methods import amiga_info
+        from PyQt6.QtWidgets import QApplication
+        own = QApplication.windowIcon()
+        shown = [(it.data(0, Qt.ItemDataRole.UserRole), it.icon(0) if it.data(0, amiga_info._ROLE_DONE) else own)
+                 for it in selected_items if not it.isHidden()]
+        shown = [e for e in shown if e[0]]
+        how = delete_dialog.ask(self, shown, len(selected_items) - len(shown))
+        if not how:
+            return
+        paths = [item.data(0, Qt.ItemDataRole.UserRole) for item in selected_items]
+        try:
+            if how == 'trash':
                 from send2trash import send2trash
-                paths = [item.data(0, Qt.ItemDataRole.UserRole) for item in selected_items]
-                for path in paths:
-                    if path and os.path.exists(path):
+            for path in paths:
+                if path and os.path.lexists(path):
+                    if how == 'trash':
                         send2trash(path)
-                self._refresh_all_panels()
-                self.log_message(f"Moved {len(paths)} item(s) to trash")
+                    elif os.path.isdir(path) and not os.path.islink(path):
+                        shutil.rmtree(path)
+                    else:
+                        os.remove(path)
+            self._refresh_all_panels()
+            self.log_message(f"{'Moved to trash' if how == 'trash' else 'Deleted'} {len(paths)} item(s)")
+            if how == 'trash':
                 self.undo_stack.append({'action': 'trash', 'paths': paths})
                 self.redo_stack.clear()
-            except ImportError:
-                QMessageBox.critical(self, "Missing Dependency", "send2trash not installed.\nRun: pip install send2trash")
-            except Exception as e:
-                QMessageBox.critical(self, "Trash Error", f"Error: {str(e)}")
+        except ImportError:
+            QMessageBox.critical(self, "Missing Dependency", "send2trash not installed.\nRun: pip install send2trash")
+        except Exception as e:
+            QMessageBox.critical(self, "Delete Error", f"Error: {str(e)}")
 
 
-    def rename_selected(self): #vers 2
-        selected_items = self.tree.selectedItems()
+    def rename_selected(self): #vers 5
+        first = getattr(self, '_active_tree', self.tree)
+        for tree in (first, self.tree, getattr(self, '_second_tree', None)):
+            selected_items = [i for i in tree.selectedItems() if not i.isHidden() and i.data(0, Qt.ItemDataRole.UserRole)] if tree else []
+            if selected_items:
+                break
         if not selected_items:
             return
         item = selected_items[0]
@@ -1940,7 +2068,10 @@ class DirectoryTreeBrowser(QWidget):
             try:
                 new_path = os.path.join(os.path.dirname(old_path), new_name)
                 os.rename(old_path, new_path)
-                self.refresh_browser()
+                if getattr(self, 'info_pairs', False) and not old_path.lower().endswith('.info') \
+                        and os.path.isfile(old_path + '.info') and not os.path.exists(new_path + '.info'):
+                    os.rename(old_path + '.info', new_path + '.info')       # .info follows its file
+                self._refresh_all_panels()
                 self.log_message(f"Renamed: {old_name} → {new_name}")
                 self.undo_stack.append({'action': 'rename', 'old': old_path, 'new': new_path})
                 self.redo_stack.clear()
@@ -2035,23 +2166,17 @@ class DirectoryTreeBrowser(QWidget):
             self.log_message(f"Error opening file manager: {str(e)}")
 
 
-    def show_file_properties(self): #vers 1
-        """Show file properties"""
-        selected_items = self.tree.selectedItems()
+    def show_file_properties(self): #vers 2
+        """Properties: icon, OS file data and .info data."""
+        active_tree = getattr(self, '_active_tree', self.tree)
+        selected_items = [i for i in active_tree.selectedItems() if not i.isHidden()] or active_tree.selectedItems()
         if not selected_items:
             return
-        file_path = selected_items[0].data(0, Qt.ItemDataRole.UserRole)
-        try:
-            stats = os.stat(file_path)
-            info = f"File: {os.path.basename(file_path)}\n"
-            info += f"Path: {file_path}\n"
-            info += f"Size: {stats.st_size:,} bytes\n"
-            QMessageBox.information(self, "Properties", info)
-        except Exception as e:
-            QMessageBox.warning(self, "Error", f"Could not get properties: {str(e)}")
+        from apps.methods import amiga_props
+        amiga_props.show(self, selected_items[0].data(0, Qt.ItemDataRole.UserRole), self._refresh_all_panels)
 
 
-    def show_file_search_dialog(self): #vers 1
+    def show_file_search_dialog(self): #vers 2
         """Show file search dialog"""
         dialog = QDialog(self)
         dialog.setWindowTitle("Search Files")
@@ -2065,6 +2190,14 @@ class DirectoryTreeBrowser(QWidget):
         layout.addLayout(options_layout)
         exact_match = QCheckBox("Exact match only")
         layout.addWidget(exact_match)
+        recursive = QCheckBox("Search subfolders (recursive)")
+        recursive.setChecked(True)
+        layout.addWidget(recursive)
+        in_dirs = QCheckBox("Match folder names too")
+        layout.addWidget(in_dirs)
+        side = 'right' if getattr(self, '_active_tree', self.tree) is getattr(self, '_second_tree', None) else 'left'
+        root = self._side_path(side) if hasattr(self, '_left_addr') and self._left_addr is not None else self.current_path
+        layout.addWidget(QLabel(f"In: {root}"))
         results_list = QListWidget()
         layout.addWidget(results_list)
         button_layout = QHBoxLayout()
@@ -2081,7 +2214,7 @@ class DirectoryTreeBrowser(QWidget):
             if not pattern:
                 QMessageBox.warning(dialog, "No Pattern", "Enter a filename pattern")
                 return
-            results = self.search_files(self.current_path, pattern, exact_match.isChecked())
+            results = self.search_files(root, pattern, exact_match.isChecked(), recursive.isChecked(), in_dirs.isChecked())
             if results:
                 for file_path in results:
                     results_list.addItem(file_path)
@@ -2104,21 +2237,32 @@ class DirectoryTreeBrowser(QWidget):
                     self.main_window.log_message(f"Directory search: No files found matching '{pattern}'")
 
         search_btn.clicked.connect(perform_search)
+        filename_input.returnPressed.connect(perform_search)
+
+        def go_to(item):
+            p = item.text()
+            if os.path.exists(p):
+                self._twin_navigate(p if os.path.isdir(p) else os.path.dirname(p), side)
+                dialog.accept()
+        results_list.itemDoubleClicked.connect(go_to)
         dialog.exec()
 
 
-    def search_files(self, search_path: str, pattern: str, exact_match: bool) -> List[str]: #vers 1
-        """Search for files by name"""
+    def search_files(self, search_path: str, pattern: str, exact_match: bool,
+                     recursive: bool = True, include_dirs: bool = False) -> List[str]: #vers 2
+        """Search names in a folder, with or without subfolders."""
         found_files = []
+        pat = pattern.lower()
+
+        def hit(name):
+            return name.lower() == pat if exact_match else fnmatch.fnmatch(name.lower(), pat)
         try:
             for root, dirs, files in os.walk(search_path):
-                for filename in files:
-                    if exact_match:
-                        if filename.lower() == pattern.lower():
-                            found_files.append(os.path.join(root, filename))
-                    else:
-                        if fnmatch.fnmatch(filename.lower(), pattern.lower()):
-                            found_files.append(os.path.join(root, filename))
+                if include_dirs:
+                    found_files += [os.path.join(root, d) for d in dirs if hit(d)]
+                found_files += [os.path.join(root, f) for f in files if hit(f)]
+                if not recursive:
+                    break
         except Exception as e:
             self.log_message(f"Search error: {str(e)}")
         return found_files
@@ -2140,14 +2284,62 @@ class DirectoryTreeBrowser(QWidget):
             self.populate_tree(self.current_path)
             self.log_message("Refreshed")
 
-    def _refresh_all_panels(self): #vers 2
-        """Refresh left panel and right panel if in twin view"""
-        if self.current_path:
-            self.populate_tree(self.current_path)
+    def _tree_state(self, tree) -> dict: #vers 1
+        """Expanded folders, selection and scroll position of a panel tree."""
+        st = {'open': [], 'sel': [], 'scroll': tree.verticalScrollBar().value()}
+        stack = [tree.topLevelItem(i) for i in range(tree.topLevelItemCount())]
+        while stack:
+            it = stack.pop()
+            p = it.data(0, Qt.ItemDataRole.UserRole)
+            if it.isExpanded() and p:
+                st['open'].append(p)
+            if it.isSelected() and p:
+                st['sel'].append(p)
+            stack += [it.child(k) for k in range(it.childCount())]
+        return st
+
+    def _restore_tree_state(self, tree, st: dict): #vers 1
+        from PyQt6.QtCore import QTimer
+        """Re-open folders top down (lazy folders fill as they open), then selection and scroll."""
+        todo = sorted(st['open'], key=len)
+        for _ in range(12):
+            items, stack = {}, [tree.topLevelItem(i) for i in range(tree.topLevelItemCount())]
+            while stack:
+                it = stack.pop()
+                items[it.data(0, Qt.ItemDataRole.UserRole)] = it
+                stack += [it.child(k) for k in range(it.childCount())]
+            nxt = []
+            for p in todo:
+                it = items.get(p)
+                if it is None:
+                    nxt.append(p)
+                elif not it.isExpanded():
+                    it.setExpanded(True)
+            if len(nxt) == len(todo) and not any(p in items for p in todo):
+                break
+            todo = nxt
+            if not todo:
+                break
+        stack = [tree.topLevelItem(i) for i in range(tree.topLevelItemCount())]
+        while stack:
+            it = stack.pop()
+            if it.data(0, Qt.ItemDataRole.UserRole) in st['sel']:
+                it.setSelected(True)
+            stack += [it.child(k) for k in range(it.childCount())]
+        QTimer.singleShot(0, lambda: tree.verticalScrollBar().setValue(st['scroll']))
+
+    def _refresh_all_panels(self): #vers 3
+        """Refresh both panels in place: same folders, same open folders, same scroll."""
+        left = self._side_path('left') if getattr(self, '_left_addr', None) is not None else self.current_path
+        trees = [(self.tree, left, self.populate_tree)]
         if hasattr(self, '_second_tree') and self._second_tree:
-            right_path = getattr(self, '_right_current_path', None) or (self._right_addr.text() if hasattr(self, '_right_addr') else None)
-            if right_path and os.path.isdir(right_path):
-                self._populate_second_tree(right_path)
+            right = getattr(self, '_right_current_path', None) or (self._right_addr.text() if hasattr(self, '_right_addr') else None)
+            trees.append((self._second_tree, right, self._populate_second_tree))
+        for tree, path, fill in trees:
+            if path and os.path.isdir(path):
+                st = self._tree_state(tree)
+                fill(path)
+                self._restore_tree_state(tree, st)
 
 
     def load_browser_settings(self) -> dict: #vers 1

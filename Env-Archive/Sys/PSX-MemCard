@@ -1,0 +1,16 @@
+run >NIL: ircd-ds3.1.1
+wait
+C:runback unreal:OrangeFTPd
+
+
+copy Cache:data Daylight:data all
+cd unreal:
+c:run >NIL: ircd-DN3.2.2
+cd Daylight:
+stack 100000
+
+services -nofork
+
+
+
+

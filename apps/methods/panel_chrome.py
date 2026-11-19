@@ -1,4 +1,4 @@
-#this belongs in apps/methods/panel_chrome.py - Version: 4
+#this belongs in apps/methods/panel_chrome.py - Version: 9
 # X-Seti - November 17 2026 - TC Workshop - Worker / Dopus style panel chrome
 
 """
@@ -6,6 +6,10 @@ Panel chrome - counts bar, panel headers, breadcrumbs, tabs, path buttons, selec
 """
 
 ##Methods list -
+# _save_session
+# _save_open_folders
+# restore_session
+# nav
 # _fmt_size
 # _is_dir
 
@@ -25,15 +29,23 @@ Panel chrome - counts bar, panel headers, breadcrumbs, tabs, path buttons, selec
 # _apply_mode
 # _fit
 # _del_tabset
+# _disk_back
+# _disk_new
+# _disk_pack
+# _disk_ready
+# _opened_disk
 # _drop
+# _foot_text
 # _grab
 # _go
 # recolour
 # set_info
+# set_thumbs
 # _load_tabset
 # _nav_menu
 # _save_tabset
 # _set_sync
+# _snap
 # _sync_other
 # _on_path
 # _refresh
@@ -52,10 +64,10 @@ from typing import Dict, List
 
 from PyQt6.QtCore import QEvent, QObject, QRect, QSize, Qt, QTimer
 from PyQt6.QtGui import QColor, QPalette
-from PyQt6.QtWidgets import (QHBoxLayout, QInputDialog, QLabel, QMenu, QPushButton, QSizePolicy, QStyledItemDelegate,
+from PyQt6.QtWidgets import (QFileDialog, QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox, QPushButton, QSizePolicy, QStyledItemDelegate,
                              QTabBar, QTreeWidgetItemIterator, QVBoxLayout, QWidget)
 
-from apps.methods import amiga_info, drive_list, nav_store
+from apps.methods import amiga_info, drive_list, wb_palette, filetypes, folder_state, nav_store, pane_views, snapshot, thumbs
 from apps.methods.wb_palette import wb_hex
 
 RED = wb_hex(142)
@@ -171,6 +183,9 @@ class PanelChrome(QObject): #vers 1
         self._nav = False
         self._syncing = False
         self._info = False
+        self._restored = False
+        self._thumbs = False
+        self._thumb_px = 48
         self._sync = bool(nav_store.load().get("sync"))
         self._old_delegate = {}
         self._old_style = {}
@@ -239,6 +254,9 @@ class PanelChrome(QObject): #vers 1
         nav.clicked.connect(lambda: self._nav_menu(side, nav))
         addr_lay.addWidget(nav)
         st["widgets"] += [crumbs, mode, nav]
+        pane_views.add_buttons(b, tree, addr_lay, _small)
+        if side == "left":
+            self._dir_toggle(addr_lay)
         trow = QWidget()
         tl = QHBoxLayout(trow)
         tl.setContentsMargins(2, 0, 2, 0)
@@ -274,6 +292,7 @@ class PanelChrome(QObject): #vers 1
             h.addWidget(drives)
             st["widgets"].append(drives)
         h.addWidget(tree, 1)
+        pane_views.attach(b, tree, h)
         st["corner"] = []
         for icon, tip, fn in reversed((("get_up_icon", "Parent folder", lambda: self._go(side, os.path.dirname(addr.text().rstrip("/")) or "/")),
                              ("folder_icon", "Root /", lambda: self._go(side, "/")),
@@ -293,15 +312,21 @@ class PanelChrome(QObject): #vers 1
         lay.addWidget(info)
         st["info"] = info
         st["widgets"].append(info)
+        foot = QLabel("")
+        foot.setStyleSheet("padding:1px 4px;")
+        lay.addWidget(foot)
+        st["foot"] = foot
 
         addr.textChanged.connect(lambda _t, s=side: self._on_path(s))
         tree.itemSelectionChanged.connect(self._tick.start)
         tree.itemExpanded.connect(lambda *_: self._tick.start())
         tree.installEventFilter(self)
         tree.viewport().installEventFilter(self)
+        tree._overlay.installEventFilter(self)
+        tree._overlay.viewport().installEventFilter(self)
         self._widgets += st["widgets"]
 
-    def eventFilter(self, obj, ev): #vers 2
+    def eventFilter(self, obj, ev): #vers 3
         if ev.type() == QEvent.Type.Resize:
             for side, st in self._side.items():
                 if obj is st["crumbs"]:
@@ -310,7 +335,8 @@ class PanelChrome(QObject): #vers 1
         if ev.type() == QEvent.Type.FocusIn or ev.type() == QEvent.Type.MouseButtonPress:
             for side in ("left", "right"):
                 t = self._b._side_tree(side)
-                if obj is t or obj is t.viewport():
+                ov = getattr(t, "_overlay", None)
+                if obj is t or obj is t.viewport() or (ov is not None and (obj is ov or obj is ov.viewport())):
                     self._b._active_tree = t
                     self._refresh_headers()
                     self._tick.start()
@@ -336,10 +362,14 @@ class PanelChrome(QObject): #vers 1
             self._nav = False
             self._on_path(side)
 
-    def _on_path(self, side: str): #vers 1
+    def _on_path(self, side: str): #vers 2
         """Path changed: history, tab title, breadcrumbs, header."""
         st = self._side[side]
         path = self._b._side_path(side) or "/"
+        prev = st.get("last")
+        tree = self._b._side_tree(side)
+        if prev and prev != path and os.path.isdir(prev) and tree is not None and tree.topLevelItemCount():
+            folder_state.put(prev, **folder_state.capture(tree))
         if not self._nav and os.path.isdir(path) and (st["idx"] < 0 or st["hist"][st["idx"]] != path):
             st["hist"] = st["hist"][:st["idx"] + 1] + [path]
             st["idx"] = len(st["hist"]) - 1
@@ -352,6 +382,12 @@ class PanelChrome(QObject): #vers 1
             nav_store.add_recent(path)
             self._sync_other(side, st)
         st["last"] = path
+        if os.path.isdir(path):
+            snapshot.apply(self._b._side_tree(side), path)
+            saved = folder_state.get(path)
+            if saved.get("open") or saved.get("sel") or saved.get("scroll"):
+                QTimer.singleShot(150, lambda t=self._b._side_tree(side), sv=saved: folder_state.restore(self._b, t, sv))
+            self._save_session()
         self._crumbs(side)
         self._refresh_headers()
         self._tick.start()
@@ -400,11 +436,119 @@ class PanelChrome(QObject): #vers 1
         for n in d["tabsets"]:
             td.addAction(n, lambda _c=False, n=n: self._del_tabset(n))
         m.addSeparator()
+        snap = m.addMenu("Snapshot")
+        snap.addAction("Snapshot this folder (columns)", lambda: self._snap(side, True))
+        fg = snap.addAction("Forget snapshot of this folder", lambda: self._snap(side, False))
+        fg.setEnabled(snapshot.has(here))
+        dk = m.addMenu("Disk images")
+        dk.addAction("New blank ADF...", lambda: self._disk_new(side))
+        dk.addAction("Pack this folder to ADF...", lambda: self._disk_pack(side))
+        wb = dk.addAction("Write opened disk back", lambda: self._disk_back(side))
+        wb.setEnabled(self._opened_disk(side) is not None)
+        pm = m.addMenu("Icon palette (classic .info)")
+        for key, label in wb_palette.NAMES.items():
+            act = pm.addAction(label, lambda _c=False, k=key: self._set_palette(k))
+            act.setCheckable(True)
+            act.setChecked(wb_palette.current_name() == key)
+        m.addAction("Icon window for this folder", lambda: self._host._icon_window(here))
+        m.addAction("File types...", lambda: filetypes.edit_dialog(self._b))
+        m.addSeparator()
         a = m.addAction("Panel sync")
         a.setCheckable(True)
         a.setChecked(self._sync)
         a.toggled.connect(self._set_sync)
         m.exec(btn.mapToGlobal(btn.rect().bottomLeft()))
+
+    def _snap(self, side: str, save: bool): #vers 1
+        """Snapshot or forget the panel's folder."""
+        path = self._b._side_path(side)
+        if save:
+            snapshot.save_tree(self._b._side_tree(side), path)
+        else:
+            snapshot.forget(path)
+        self.set_message("Snapshot " + ("saved" if save else "forgotten"))
+
+    def _opened_disk(self, side: str): #vers 1
+        """Opened ADF whose extracted folder holds this panel's folder, or None."""
+        here = os.path.realpath(self._b._side_path(side) or "/")
+        for it in getattr(self._b, "_opened_items", []):
+            if it.get("image", "").lower().endswith(".adf") and \
+                    (here == os.path.realpath(it["path"]) or here.startswith(os.path.realpath(it["path"]) + os.sep)):
+                return it
+        return None
+
+    def _disk_ready(self) -> bool: #vers 1
+        from apps.methods import adf_write
+        if adf_write.available():
+            return True
+        QMessageBox.warning(self._b, "Disk images", "Writing ADF needs the amitools package.\nRun: pip install amitools")
+        return False
+
+    def _disk_new(self, side: str): #vers 1
+        """Create an empty ADF in the panel's folder."""
+        if not self._disk_ready():
+            return
+        from apps.methods import adf_write
+        here = self._b._side_path(side) or os.path.expanduser("~")
+        out, _ = QFileDialog.getSaveFileName(self._b, "New ADF", os.path.join(here, "blank.adf"), "ADF (*.adf)")
+        if not out:
+            return
+        name, ok = QInputDialog.getText(self._b, "New ADF", "Disk name", text=os.path.splitext(os.path.basename(out))[0])
+        if ok and name.strip():
+            try:
+                adf_write.create_blank(out, name.strip())
+            except Exception as e:
+                QMessageBox.warning(self._b, "New ADF", str(e))
+            self._b._refresh_all_panels()
+
+    def _disk_pack(self, side: str): #vers 1
+        """Pack the panel's folder into an ADF next to it."""
+        if not self._disk_ready():
+            return
+        from apps.methods import adf_write
+        folder = self._b._side_path(side)
+        if not os.path.isdir(folder):
+            return
+        out, _ = QFileDialog.getSaveFileName(self._b, "Pack to ADF", folder.rstrip(os.sep) + ".adf", "ADF (*.adf)")
+        if out:
+            try:
+                adf_write.pack_folder(folder, out)
+            except Exception as e:
+                QMessageBox.warning(self._b, "Pack to ADF", str(e))
+            self._b._refresh_all_panels()
+
+    def _disk_back(self, side: str): #vers 1
+        """Write the opened (extracted) disk back into its ADF image."""
+        it = self._opened_disk(side)
+        if it is None or not self._disk_ready():
+            return
+        from apps.methods import adf_write
+        if QMessageBox.question(self._b, "Write back", f"Write changes into {os.path.basename(it['image'])}?\n"
+                                "The old image is kept as .bak.") != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            adf_write.write_back(it["path"], it["image"])
+            self.set_message("Disk written")
+        except Exception as e:
+            QMessageBox.warning(self._b, "Write back", str(e))
+
+    def _dir_toggle(self, addr_lay): #vers 1
+        """One arrow right of the Go button; click flips copy direction."""
+        from apps.methods.imgfactory_svg_icons import get_arrow_left_icon, get_arrow_right_icon
+        go = next((addr_lay.itemAt(i).widget() for i in range(addr_lay.count())
+                   if addr_lay.itemAt(i).widget() is not None and addr_lay.itemAt(i).widget().toolTip() == "Go"), None)
+        b = self._b
+        b._copy_forward = True
+        t = _small("", "Copy direction: first panel to second (click to flip)", 24)
+        b._tag_icon(t, get_arrow_right_icon, 16)
+
+        def flip():
+            b._copy_forward = not b._copy_forward
+            b._tag_icon(t, get_arrow_right_icon if b._copy_forward else get_arrow_left_icon, 16)
+            t.setToolTip("Copy direction: " + ("first panel to second" if b._copy_forward else "second panel to first")
+                         + " (click to flip)")
+        t.clicked.connect(flip)
+        addr_lay.insertWidget(addr_lay.indexOf(go) + 1 if go is not None else addr_lay.count(), t)
 
     def _set_sync(self, on: bool): #vers 1
         self._sync = bool(on)
@@ -498,9 +642,10 @@ class PanelChrome(QObject): #vers 1
         if not text:
             self._fit(side)
 
-    def _new_tab(self, side: str): #vers 1
+    def _new_tab(self, side: str, path=None): #vers 2
+        """New tab at the pane's folder, or at path."""
         st = self._side[side]
-        path = self._b._side_path(side) or "/"
+        path = path or self._b._side_path(side) or "/"
         self._grab(side)
         st["tabs"].append(path)
         st["tview"].append({})
@@ -509,6 +654,56 @@ class PanelChrome(QObject): #vers 1
         st["tabbar"].setCurrentIndex(len(st["tabs"]) - 1)
         st["cur"] = len(st["tabs"]) - 1
         self._nav = False
+        if path != self._b._side_path(side):
+            self._b._twin_navigate(path, side)
+        self._on_path(side)
+
+    def nav(self, kind: str): #vers 1
+        """Ribbon back, forward, up, home act on the active pane only."""
+        side = self._active()
+        if kind in ("back", "forward"):
+            self._hist(side, -1 if kind == "back" else 1)
+        elif kind == "up":
+            self._go(side, os.path.dirname((self._b._side_path(side) or "/").rstrip("/")) or "/")
+        else:
+            self._go(side, os.path.expanduser("~"))
+
+    def _save_session(self): #vers 2
+        """Tabs and current tab of both panes (after the last session was reopened)."""
+        if not self._restored:
+            return
+        folder_state.save_session({sd: {"tabs": st["tabs"], "cur": max(0, st.get("cur", 0))}
+                                   for sd, st in self._side.items()})
+
+    def _save_open_folders(self): #vers 1
+        """View state of both current folders (on exit)."""
+        for sd, st in self._side.items():
+            path, tree = self._b._side_path(sd), self._b._side_tree(sd)
+            if path and os.path.isdir(path) and tree is not None and tree.topLevelItemCount():
+                folder_state.put(path, **folder_state.capture(tree))
+
+    def restore_session(self): #vers 2
+        """Reopen the tabs and folders of the last session."""
+        sess = folder_state.load_session()
+        self._restored = False
+        for sd, st in self._side.items():
+            tabs = [t for t in sess.get(sd, {}).get("tabs", []) if os.path.isdir(t)]
+            if not tabs:
+                continue
+            cur = min(max(0, sess[sd].get("cur", 0)), len(tabs) - 1)
+            self._nav = True
+            tb = st["tabbar"]
+            while tb.count():
+                tb.removeTab(0)
+            for t in tabs:
+                tb.addTab(os.path.basename(t.rstrip("/")) or "/")
+            st["tabs"], st["tview"], st["cur"] = tabs, [{} for _ in tabs], cur
+            tb.setCurrentIndex(cur)
+            self._nav = False
+            self._b._twin_navigate(tabs[cur], sd)
+            self._on_path(sd)
+        self._restored = True
+        self._save_session()
 
     def _close_tab(self, side: str, i: int): #vers 1
         st = self._side[side]
@@ -581,7 +776,7 @@ class PanelChrome(QObject): #vers 1
 
     def _sel_text(self, side: str) -> str: #vers 1
         tree = self._b._side_tree(side)
-        sel = [i.data(0, Qt.ItemDataRole.UserRole) for i in tree.selectedItems()]
+        sel = [i.data(0, Qt.ItemDataRole.UserRole) for i in tree.selectedItems() if not i.isHidden()]
         sel = [p for p in sel if p]
         if not sel:
             return ""
@@ -616,7 +811,7 @@ class PanelChrome(QObject): #vers 1
                     total += os.lstat(p).st_size
                 except OSError:
                     pass
-        sel = [i.data(0, Qt.ItemDataRole.UserRole) for i in tree.selectedItems()]
+        sel = [i.data(0, Qt.ItemDataRole.UserRole) for i in tree.selectedItems() if not i.isHidden()]
         sel = [p for p in sel if p]
         sd = sum(1 for p in sel if _is_dir(p))
         sf = len(sel) - sd
@@ -630,12 +825,32 @@ class PanelChrome(QObject): #vers 1
         return (f"[Files {sf} / {files}  ] [Dirs {sd} / {dirs}  ] "
                 f"[Bytes {sb:,} / {total:,}  ( {_fmt_size(sb)} / {_fmt_size(total)} )]")
 
-    def _refresh(self): #vers 1
+    def _foot_text(self): #vers 1
+        """Bottom line of each pane: size, used and free space of its drive."""
+        for side, st in self._side.items():
+            path = self._b._side_path(side) or "/"
+            try:
+                u = shutil.disk_usage(path if os.path.isdir(path) else "/")
+                st["foot"].setText(f"Size {_fmt_size(u.total)}   Used {_fmt_size(u.used)}   "
+                                   f"Free {_fmt_size(u.free)} ({u.free * 100 // max(u.total, 1)}%)")
+            except OSError:
+                st["foot"].setText("")
+
+    def _refresh(self): #vers 2
         """Counts bar, selection lines, drive buttons, .info icons."""
         for side in self._side:
             tree = self._b._side_tree(side)
             if tree is not None and self._info:
                 amiga_info.apply_icons(tree)
+                amiga_info.install_mates(tree)
+            if tree is not None:
+                from apps.methods import kde_look
+                if kde_look.config()["icons"]:
+                    kde_look.apply_icons(tree)
+            if tree is not None and self._thumbs:
+                if thumbs.apply_thumbs(tree, self._thumb_px):
+                    self._tick.start()
+        self._foot_text()
         if not self._enabled:
             return
         self._counts.setText(self._count_text())
@@ -643,13 +858,37 @@ class PanelChrome(QObject): #vers 1
             st["info"].setText(self._sel_text(side))
         self._drive_buttons()
 
-    def set_info(self, on: bool): #vers 1
-        """Show or hide .info icons in the lists."""
-        self._info = bool(on)
+    def set_thumbs(self, on: bool, px: int = 48): #vers 1
+        """Show or hide image thumbnails in the lists."""
+        self._thumbs, self._thumb_px = bool(on), int(px)
         for side in self._side:
             tree = self._b._side_tree(side)
             if tree is not None:
-                amiga_info.apply_icons(tree) if self._info else amiga_info.restore_icons(tree)
+                thumbs.apply_thumbs(tree, self._thumb_px) if self._thumbs else thumbs.restore_thumbs(tree)
+        if self._thumbs:
+            self._tick.start()
+
+    def set_info(self, on: bool): #vers 1
+        """Show or hide .info icons in the lists."""
+        self._info = bool(on)
+        self._b.info_pairs = self._info
+        for side in self._side:
+            tree = self._b._side_tree(side)
+            if tree is not None:
+                if self._info:
+                    amiga_info.apply_icons(tree)
+                    amiga_info.install_mates(tree)
+                else:
+                    amiga_info.restore_icons(tree)
+                    amiga_info.uninstall_mates(tree)
+
+    def _set_palette(self, key: str): #vers 1
+        """Choose the classic .info palette and redraw the icons."""
+        wb_palette.choose(key)
+        if self._info:
+            self.set_info(False)
+            self.set_info(True)
+        self.set_message("Icon palette: " + wb_palette.NAMES[key])
 
     def recolour(self): #vers 1
         """Corner button SVG icons take the button text colour."""
@@ -690,6 +929,9 @@ class PanelChrome(QObject): #vers 1
                 n += 1
             g.setStyleSheet(f"QPushButton {{ background:{bg}; color:{fg}; font-weight:bold; padding:0 3px; min-width:0; }}")
             g.clicked.connect(lambda _c=False, r=root: self._go(self._active(), r))
+            if kind == "mark":
+                g.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+                g.customContextMenuRequested.connect(lambda _p, r=root, w=g: drive_list.mark_menu(w, r, lambda: self._drive_buttons(True)))
             dl.addWidget(g)
         dl.addStretch()
 

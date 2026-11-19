@@ -1,3 +1,5 @@
 Pillow
 PyQt6
 mss
+amitools
+amifuse

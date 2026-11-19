@@ -1,4 +1,4 @@
-#this belongs in apps/methods/dragdrop_functions.py - Version: 3
+#this belongs in apps/methods/dragdrop_functions.py - Version: 7
 # X-Seti - September04 2025 - IMG Factory 1.5 - Drag and Drop Support
 
 """
@@ -11,8 +11,8 @@ import os
 import mimetypes
 from pathlib import Path
 from typing import List, Optional, Dict, Any, Callable
-from PyQt6.QtWidgets import QWidget, QApplication
-from PyQt6.QtCore import Qt, QMimeData, QUrl, pyqtSignal
+from PyQt6.QtWidgets import QWidget, QApplication, QMessageBox, QRubberBand, QTreeWidget
+from PyQt6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QMimeData, QUrl, pyqtSignal
 from PyQt6.QtGui import QDragEnterEvent, QDropEvent, QDrag, QPixmap, QPainter
 
 
@@ -479,6 +479,8 @@ __all__ = [
 
 # --- Tree <-> Tree and Tree <-> Table drag/drop ---
 # setup_tree_drag_drop
+# press_drag
+# _items_pixmap
 # setup_table_entry_drag
 # _tree_drag_start
 # _tree_drop_event
@@ -490,7 +492,137 @@ from PyQt6.QtCore import QPoint
 import shutil
 
 
-def setup_tree_drag_drop(tree_widget, main_window, side='left'): #vers 1
+def unique_name(path: str) -> str: #vers 1
+    """Free name beside path: name copy, name copy 2."""
+    if not os.path.lexists(path):
+        return path
+    base, ext = (path, "") if os.path.isdir(path) else os.path.splitext(path)
+    n = 1
+    while True:
+        cand = f"{base} copy{'' if n == 1 else ' ' + str(n)}{ext}"
+        if not os.path.lexists(cand):
+            return cand
+        n += 1
+
+
+def transfer_paths(paths: list, target: str, move: bool) -> list: #vers 1
+    """Copy or move paths into target folder; returns error texts."""
+    errs = []
+    for src in paths:
+        s, t = os.path.realpath(src), os.path.realpath(target)
+        if t == s or t.startswith(s + os.sep):
+            errs.append(f"{os.path.basename(src)}: cannot go into itself")
+            continue
+        if move and os.path.dirname(s) == t:
+            continue
+        dst = unique_name(os.path.join(target, os.path.basename(src.rstrip(os.sep))))
+        try:
+            if move:
+                shutil.move(src, dst)
+            elif os.path.isdir(src) and not os.path.islink(src):
+                shutil.copytree(src, dst, symlinks=True)
+            else:
+                shutil.copy2(src, dst, follow_symlinks=False)
+        except (OSError, shutil.Error) as e:
+            errs.append(f"{os.path.basename(src)}: {e}")
+    return errs
+
+
+def _items_pixmap(items: list) -> QPixmap: #vers 1
+    """Drag image: icons and names of up to 5 selected items, with a count."""
+    from PyQt6.QtGui import QColor, QFontMetrics
+    items = items[:5] or []
+    fm = QFontMetrics(QApplication.font())
+    w = max([fm.horizontalAdvance(i.text(0)[:24]) + 40 for i in items] + [60])
+    h = 28 * max(len(items), 1) + 4
+    pm = QPixmap(w, h)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setOpacity(0.85)
+    for n, it in enumerate(items):
+        p.fillRect(0, n * 28, w, 26, QColor(40, 40, 60, 200))
+        ic = it.icon(0)
+        if not ic.isNull():
+            p.drawPixmap(3, n * 28 + 2, ic.pixmap(22, 22))
+        p.setPen(QColor(255, 255, 255))
+        p.drawText(30, n * 28 + 18, it.text(0)[:24])
+    p.end()
+    return pm
+
+
+class _PressDrag(QObject):
+    """Press on an item and move: drag it, never range-select (like Dolphin)."""
+
+    def __init__(self, view, item_at, start):
+        super().__init__(view)
+        self._view, self._item_at, self._start = view, item_at, start
+        self._press = None
+        self._busy = False
+        view.viewport().installEventFilter(self)
+
+    _rb = None
+    _band0 = None
+
+    def _band(self, pos):
+        """Rows touched by the rectangle from the press point to pos."""
+        vp = self._view.viewport()
+        if self._rb is None:
+            self._rb = QRubberBand(QRubberBand.Shape.Rectangle, vp)
+        rect = QRect(self._band0, pos).normalized()
+        self._rb.setGeometry(rect)
+        self._rb.show()
+        hit, y = {}, rect.top()
+        while y <= rect.bottom() + 3:
+            it = self._view.itemAt(QPoint(min(10, vp.width() - 1), max(0, min(y, vp.height() - 1))))
+            if it is not None and it.parent() is not None and not it.isHidden() and it.data(0, Qt.ItemDataRole.UserRole):
+                hit[id(it)] = it
+            y += 3
+        for it in self._view.selectedItems():
+            if id(it) not in hit and id(it) not in self._base:
+                it.setSelected(False)
+        for it in hit.values():
+            it.setSelected(True)
+
+    def eventFilter(self, obj, ev):
+        t = ev.type()
+        if t == QEvent.Type.MouseButtonPress and ev.button() == Qt.MouseButton.LeftButton \
+                and not (ev.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)):
+            pos = ev.position().toPoint()
+            self._busy = False
+            self._band0 = None
+            self._press = pos if self._item_at(pos) is not None else None
+            if self._press is None and isinstance(self._view, QTreeWidget):      # empty space: rubber band
+                self._band0 = pos
+                self._base = {id(i) for i in self._view.selectedItems()} if ev.modifiers() & Qt.KeyboardModifier.ControlModifier else set()
+                if not self._base:
+                    self._view.clearSelection()
+        elif t == QEvent.Type.MouseMove and self._band0 is not None and ev.buttons() & Qt.MouseButton.LeftButton:
+            self._band(ev.position().toPoint())
+            return True
+        elif t == QEvent.Type.MouseMove and self._busy:
+            return True
+        elif t == QEvent.Type.MouseMove and self._press is not None and ev.buttons() & Qt.MouseButton.LeftButton:
+            if (ev.position().toPoint() - self._press).manhattanLength() >= QApplication.startDragDistance():
+                self._press = None
+                self._busy = True
+                self._start()
+            return True
+        elif t == QEvent.Type.MouseButtonRelease:
+            self._press = None
+            self._busy = False
+            if getattr(self, '_band0', None) is not None:
+                self._band0 = None
+                if self._rb is not None:
+                    self._rb.hide()
+        return False
+
+
+def press_drag(view, item_at, start) -> None: #vers 1
+    """Install press-and-move drag on a list: item_at(pos) finds the item, start() begins the drag."""
+    view._press_drag = _PressDrag(view, item_at, start)
+
+
+def setup_tree_drag_drop(tree_widget, main_window, side='left'): #vers 3
     """Enable drag FROM and drop TO a dir tree panel"""
     tree_widget.setDragEnabled(True)
     tree_widget.setAcceptDrops(True)
@@ -509,14 +641,25 @@ def setup_tree_drag_drop(tree_widget, main_window, side='left'): #vers 1
                 paths.append(path)
         if not paths:
             return
+        br = getattr(tree_widget, '_browser', None)
+        if getattr(br, 'info_pairs', False):                        # a file's .info goes with it
+            for p in list(paths):
+                if not p.lower().endswith('.info') and os.path.isfile(p + '.info') and p + '.info' not in paths:
+                    paths.append(p + '.info')
         mime = QMimeData()
         urls = [_qurl_from_path(p) for p in paths]
         mime.setUrls(urls)
         mime.setText('\n'.join(paths))
         mime.setData('application/x-imgfactory-tree', side.encode())
-        drag = QDrag(tree_widget)
+        ov = getattr(tree_widget, '_overlay', None)
+        drag = QDrag(ov if ov is not None and ov.isVisible() else tree_widget)      # source must be on screen
         drag.setMimeData(mime)
+        pm = _items_pixmap([i for i in selected if i.data(0, Qt.ItemDataRole.UserRole) in paths])
+        drag.setPixmap(pm)
+        drag.setHotSpot(pm.rect().center())
         drag.exec(Qt.DropAction.CopyAction | Qt.DropAction.MoveAction)
+        if br is not None and hasattr(br, '_refresh_all_panels'):
+            br._refresh_all_panels()                                 # a file manager may have moved them
 
     def _clear_hover(item):
         if item:
@@ -524,11 +667,18 @@ def setup_tree_drag_drop(tree_widget, main_window, side='left'): #vers 1
 
     def drag_enter(event):
         if event.mimeData().hasUrls() or event.mimeData().hasText():
-            event.acceptProposedAction()
+            event.setDropAction(Qt.DropAction.MoveAction if event.modifiers() & Qt.KeyboardModifier.ShiftModifier
+                                else Qt.DropAction.CopyAction)
+            event.accept()
         else:
             event.ignore()
 
     _hovered = [None]  # mutable ref for nested functions
+
+    def _accept(event):
+        event.setDropAction(Qt.DropAction.MoveAction if event.modifiers() & Qt.KeyboardModifier.ShiftModifier
+                            else Qt.DropAction.CopyAction)
+        event.accept()
 
     def drag_move(event):
         mime = event.mimeData()
@@ -570,10 +720,10 @@ def setup_tree_drag_drop(tree_widget, main_window, side='left'): #vers 1
                 highlight.setAlpha(120)
                 item.setBackground(0, highlight)
                 _hovered[0] = item
-                event.acceptProposedAction()
+                _accept(event)
                 return
 
-        event.acceptProposedAction()
+        _accept(event)
 
     def drag_leave(event):
         if _hovered[0]:
@@ -592,10 +742,11 @@ def setup_tree_drag_drop(tree_widget, main_window, side='left'): #vers 1
 
         mime = event.mimeData()
         dst_item = tree_widget.itemAt(event.position().toPoint())
-        if dst_item:
-            dst_path = dst_item.data(0, Qt.ItemDataRole.UserRole)
-        else:
-            dst_path = None
+        dst_path = dst_item.data(0, Qt.ItemDataRole.UserRole) if dst_item else None
+        if not dst_path or not os.path.isdir(dst_path):               # pane folder
+            br = getattr(tree_widget, '_browser', None)
+            if br is not None:
+                dst_path = br._side_path('right' if tree_widget is getattr(br, '_second_tree', None) else 'left')
 
         if not dst_path or not os.path.isdir(dst_path):
             event.ignore()
@@ -629,54 +780,21 @@ def setup_tree_drag_drop(tree_widget, main_window, side='left'): #vers 1
             return
         paths = to_transfer
 
-        # Ask Copy or Move
-        from PyQt6.QtWidgets import QMessageBox
-        msg = QMessageBox(tree_widget)
-        msg.setWindowTitle("Copy or Move?")
-        msg.setText(f"Drop {len(paths)} item(s) into:\n{dst_path}")
-        copy_btn = msg.addButton("Copy", QMessageBox.ButtonRole.AcceptRole)
-        move_btn = msg.addButton("Move", QMessageBox.ButtonRole.ActionRole)
-        msg.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
-        msg.exec()
-        clicked = msg.clickedButton()
-        if clicked is None or clicked.text() == "Cancel":
-            event.ignore()
-            return
-        do_move = (clicked is move_btn)
-
-        done = 0
-        for src in paths:
-            try:
-                dst = os.path.join(dst_path, os.path.basename(src))
-                if do_move:
-                    shutil.move(src, dst)
-                elif os.path.isdir(src):
-                    shutil.copytree(src, dst)
-                else:
-                    shutil.copy2(src, dst)
-                done += 1
-            except Exception as e:
-                if hasattr(main_window, 'log_message'):
-                    main_window.log_message(f"{'Move' if do_move else 'Copy'} error: {e}")
-
-        action = 'Moved' if do_move else 'Copied'
-        if hasattr(main_window, 'log_message'):
-            main_window.log_message(f"{action} {done} item(s) → {dst_path}")
-
-        if done and hasattr(tree_widget, '_browser'):
-            browser = tree_widget._browser
-            dests = [os.path.join(dst_path, os.path.basename(p)) for p in paths]
-            if hasattr(browser, 'undo_stack'):
-                browser.undo_stack.append({'action': 'move' if do_move else 'copy', 'paths': dests})
-                if hasattr(browser, 'redo_stack'):
-                    browser.redo_stack.clear()
-
-        event.acceptProposedAction()
-
-        if hasattr(tree_widget, '_browser') and hasattr(tree_widget._browser, 'browse_directory'):
-            tree_widget._browser.browse_directory(dst_path)
+        do_move = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+        errs = transfer_paths(paths, dst_path, do_move)
+        for e in errs:
+            if hasattr(main_window, 'log_message'):
+                main_window.log_message(f"{'Move' if do_move else 'Copy'} error: {e}")
+        event.setDropAction(Qt.DropAction.MoveAction if do_move else Qt.DropAction.CopyAction)
+        event.accept()
+        browser = getattr(tree_widget, '_browser', None)
+        if browser is not None and hasattr(browser, '_refresh_all_panels'):
+            browser._refresh_all_panels()
+        if errs:
+            QMessageBox.warning(tree_widget, "Drop", "\n".join(errs[:8]))
 
     tree_widget.startDrag = start_drag
+    press_drag(tree_widget, tree_widget.itemAt, lambda: start_drag(None))
     tree_widget.dragEnterEvent = drag_enter
     tree_widget.dragMoveEvent = drag_move
     tree_widget.dragLeaveEvent = drag_leave
