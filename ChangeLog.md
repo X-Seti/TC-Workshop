@@ -1,5 +1,8 @@
-#this belongs in root /ChangeLog.md - Version: 3
+#this belongs in root /ChangeLog.md - Version: 4
 
+- Dec 16 2026 - App Settings v114: Theme Gallery - previews of your themes and every desktop theme found on this computer, with search and light / dark filter.
+- Dec 16 2026 - App Settings v114: import themes from KDE / Plasma, Kvantum, qt5ct / qt6ct, GTK 2 / 3 / 4, Oomox, Metacity / Marco, xfwm4, Emerald.
+- Dec 16 2026 - App Settings v114: export themes to KDE, Plasma, qt5ct / qt6ct, GTK 3 / 4, Oomox, Metacity / Marco, xfwm4.
 - Dec 16 2026 - App Settings v113 from IMG Factory: Demo Window, theme colours in panel effects, greyed disabled controls, menus and buttons share one colour.
 - Nov 16 2026 - TC Workshop started as its own repo: twin panel browser, copy column, rsync Mirror and Clone, archive open, ISO / IMG mount, App Settings window.
 - Nov 16 2026 - Panel icons (ribbon, tree, menus, view buttons) use the theme colour and update on theme change.
