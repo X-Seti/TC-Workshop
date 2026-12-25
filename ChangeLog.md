@@ -1,5 +1,6 @@
-#this belongs in root /ChangeLog.md - Version: 5
+#this belongs in root /ChangeLog.md - Version: 6
 
+- Dec 25 2026 - Shared files matched to IMG Factory 1.6: 2 updated.
 - Dec 16 2026 - App Settings v115: export to Kvantum - flat controls drawn in the theme's colours, checked in Kvantum itself.
 - Dec 16 2026 - App Settings v114: Theme Gallery - previews of your themes and every desktop theme found on this computer, with search and light / dark filter.
 - Dec 16 2026 - App Settings v114: import themes from KDE / Plasma, Kvantum, qt5ct / qt6ct, GTK 2 / 3 / 4, Oomox, Metacity / Marco, xfwm4, Emerald.
