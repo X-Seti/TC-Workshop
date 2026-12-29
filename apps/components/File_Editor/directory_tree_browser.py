@@ -158,6 +158,7 @@ standalone = False
 # on_item_clicked
 # on_item_double_clicked
 # open_in_explorer
+# pack
 # paste_files
 # populate_tree
 # populate_tree_recursive
@@ -176,6 +177,7 @@ standalone = False
 # show_file_properties
 # show_file_search_dialog
 # transfer
+# unpack
 
 #TODO; The folder list folders need to be closed, until the folder is opened to show it's contents.
 #Have different View options, SHow everything with icons, detailed list, short list, replicating a proper file browser.
@@ -860,6 +862,7 @@ class DirectoryTreeBrowser(QWidget):
             self._copy_col.archive_fwd.connect(self._twin_archive)
             self._copy_col.connect_remote.connect(self._twin_connect)
             self._copy_col.open_phone.connect(self._twin_phone)
+            self._copy_col.unpack_fwd.connect(self._twin_unpack)
             self._copy_col.open_item.connect(self._twin_open_item)
             self._copy_col.eject_item.connect(self._twin_eject)
             self._twin_splitter.insertWidget(1, self._copy_col)
@@ -925,8 +928,13 @@ class DirectoryTreeBrowser(QWidget):
             return
         self.transfer([i.data(0, Qt.ItemDataRole.UserRole) for i in self._side_tree(src_side).selectedItems()], dst_path, move)
 
-    def transfer(self, paths: list, dst_path: str, move: bool = False): #vers 1
-        """Copy or move paths into a folder, here or on a phone. Asks about anything already there."""
+    def transfer(self, paths: list, dst_path: str, move: bool = False, after=None): #vers 2
+        """Copy or move paths into a folder; after() runs at the end, also when nothing was done."""
+        if not self._transfer(paths, dst_path, move, after) and after:
+            after()
+
+    def _transfer(self, paths: list, dst_path: str, move: bool, after) -> bool: #vers 1
+        """Here or on a phone. Asks about anything already there. True when a job was started."""
         from apps.methods import phone_fs, transfer_ask
         from apps.methods.dragdrop_functions import unique_name
         title = "Move" if move else "Copy"
@@ -960,13 +968,16 @@ class DirectoryTreeBrowser(QWidget):
                 rest = [p for p in paths if p not in apks]
 
                 def installed(rc, err, lines):
+                    if rc == 0:
+                        self.log_message(f"Installed {len(apks)} app(s) on the phone")
+                        self.transfer(rest, dst_path, move, after)
+                        return
                     if rc > 0:
                         QMessageBox.warning(self, "Install", f"It would not install:\n{err}")
-                    elif rc == 0:
-                        self.log_message(f"Installed {len(apks)} app(s) on the phone")
-                        self.transfer(rest, dst_path, move)
+                    if after:
+                        after()
                 self._run_job(phone_fs.install_cmd(phone_fs.serial_of(dst_path), apks), "Installing...", installed)
-                return
+                return True
             if box.clickedButton() is not only:
                 return
         real, items, clash, taken = os.path.realpath(dst_path), [], [], set()
@@ -1024,8 +1035,11 @@ class DirectoryTreeBrowser(QWidget):
                 self.log_message(f"{'Moved' if move else 'Copied'} {count} file(s) → {dst_path}")
             else:
                 self.log_message(f"{title} stopped; what was finished is kept")
+            if after:
+                after()
         self._transfer_on = True
         self._run_job(transfer_ask.command(items, move), "Moving..." if move else "Copying...", fin)
+        return True
 
     def _twin_paths_ok(self, title: str): #vers 1
         """(src, dst, second side) of the two panels, or None after a warning."""
@@ -1174,56 +1188,96 @@ class DirectoryTreeBrowser(QWidget):
         return phone_fs.is_phone(path) or any(i['method'] == 'sshfs' and path.startswith(i['path'])
                    for i in getattr(self, '_opened_items', []))
 
-    def _twin_archive(self): #vers 1
-        """Archive the first panel's selection, or its whole folder, into the second panel."""
-        from datetime import datetime
-        from PyQt6.QtWidgets import QInputDialog, QMessageBox
-        from apps.methods import archive_open
-        first, second = self._twin_sides()
-        src_dir, dst_dir = self._side_path(first), self._side_path(second)
-        if not os.path.isdir(src_dir) or not os.path.isdir(dst_dir):
-            QMessageBox.warning(self, "Archive", "Both panels need a valid folder.")
-            return
-        paths = [i.data(0, Qt.ItemDataRole.UserRole) for i in self._side_tree(first).selectedItems()]
-        paths = [p for p in paths if p and os.path.exists(p)]
-        if paths:
-            cwd = os.path.dirname(paths[0])
-            names = [os.path.basename(p) for p in paths]
-            base = names[0] if len(names) == 1 else os.path.basename(src_dir.rstrip('/')) or 'archive'
-        else:
-            cwd = os.path.dirname(src_dir.rstrip('/')) or '/'
-            names = [os.path.basename(src_dir.rstrip('/'))]
-            base = names[0] or 'archive'
-        fmt, ok = QInputDialog.getItem(self, "Archive", f"Archive {len(names)} item(s) into\n{dst_dir}\nFormat:",
-                                       list(archive_open.ARCHIVE_FORMATS), 0, False)
-        if not ok:
-            return
-        out = os.path.join(dst_dir, f"{base}-{datetime.now():%Y%m%d-%H%M}.{fmt}")
-        self._archive_run(fmt, out, names, cwd, second, False)
+    def _twin_archive(self): #vers 2
+        """Pack the selection of the panel last used, or its whole folder, into the other panel."""
+        side = 'right' if getattr(self, '_active_tree', None) is getattr(self, '_second_tree', 0) else 'left'
+        src_dir, dst_dir = self._side_path(side), self._side_path('left' if side == 'right' else 'right')
+        paths = [i.data(0, Qt.ItemDataRole.UserRole) for i in self._side_tree(side).selectedItems()]
+        self.pack([p for p in paths if p] or [src_dir], dst_dir)
 
-    def _archive_run(self, fmt, out, names, cwd, second, root): #vers 1
-        from PyQt6.QtWidgets import QMessageBox
+    def pack(self, paths: list, dst_dir: str): #vers 1
+        """Ask for a name and kind, pack paths and put the archive in dst_dir."""
+        from apps.methods import archive_open, pack_ask
+        paths = [p.rstrip(os.sep) for p in paths if p and os.path.lexists(p)]
+        if not paths or not os.path.isdir(dst_dir):
+            QMessageBox.warning(self, "Pack", "Both panels need a valid folder.")
+            return
+        cwd = os.path.dirname(paths[0])
+        if any(os.path.dirname(p) != cwd for p in paths):
+            QMessageBox.information(self, "Pack", "Pick things from one folder at a time.")
+            return
+        names = [os.path.basename(p) for p in paths]
+        name, fmt = pack_ask.ask(self, names, os.path.basename(cwd) if len(names) > 1 else names[0], dst_dir)
+        if not name:
+            return
+        self._pack_run(fmt, f"{name}.{fmt}", names, cwd, dst_dir, archive_open.work_dir(dst_dir), False)
+
+    def _pack_run(self, fmt, file, names, cwd, dst_dir, work, root): #vers 1
         from apps.methods import archive_open
-        from apps.methods.dir_sync import SyncJob
-        cmd = archive_open.archive_cmd(fmt, out, names, root)
+        cmd = archive_open.archive_cmd(fmt, os.path.join(work, file), names, root)
+        clean = lambda: shutil.rmtree(work, ignore_errors=True)
         if cmd is None:
-            QMessageBox.warning(self, "Archive", "7z is not installed.")
+            clean()
+            QMessageBox.warning(self, "Pack", "7z is not installed.")
             return
 
         def fin(rc, err, lines):
-            if rc == -1:
+            if rc == 0:
+                self.transfer([os.path.join(work, file)], dst_dir, True, clean)
                 return
-            if rc != 0:
-                if not root and rc not in (126, 127) and 'ermission denied' in (err + ''.join(lines)):
-                    if QMessageBox.question(self, "Archive", "Permission denied.\nRetry as root (pkexec)?") \
-                            == QMessageBox.StandardButton.Yes:
-                        self._archive_run(fmt, out, names, cwd, second, True)
-                    return
-                QMessageBox.warning(self, "Archive", f"Archive failed ({rc}):\n{err}")
+            clean()
+            if rc > 0 and not root and rc not in (126, 127) and 'ermission denied' in (err + ''.join(lines)):
+                if QMessageBox.question(self, "Pack", "Permission denied.\nRetry as root (pkexec)?") \
+                        == QMessageBox.StandardButton.Yes:
+                    self._pack_run(fmt, file, names, cwd, dst_dir, archive_open.work_dir(dst_dir), True)
+            elif rc > 0:
+                QMessageBox.warning(self, "Pack", f"Packing failed ({rc}):\n{err}")
+        self._run_job(cmd, f"Packing {file}...", fin, cwd=cwd)
+
+    def _twin_unpack(self): #vers 1
+        """Unpack the archives selected in the panel last used into the other panel."""
+        side = 'right' if getattr(self, '_active_tree', None) is getattr(self, '_second_tree', 0) else 'left'
+        self.unpack([i.data(0, Qt.ItemDataRole.UserRole) for i in self._side_tree(side).selectedItems()],
+                    self._side_path('left' if side == 'right' else 'right'))
+
+    def unpack(self, paths: list, dst_dir: str, password: str = ""): #vers 1
+        """Unpack archives one after the other. Loose files get a folder named after the archive."""
+        from PyQt6.QtWidgets import QInputDialog, QLineEdit
+        from apps.methods import archive_open
+        paths = [p for p in paths if p and archive_open.can_unpack(p)]
+        if not paths or not os.path.isdir(dst_dir):
+            QMessageBox.information(self, "Unpack", "Select one or more archives (zip, 7z, rar, tar, lha).\nADF and HDF disks open with Open.")
+            return
+        path, rest = paths[0], paths[1:]
+        file, work = os.path.basename(path), archive_open.work_dir(dst_dir)
+        inside = os.path.join(work, archive_open.stem(file))
+        os.mkdir(inside)
+        clean = lambda: shutil.rmtree(work, ignore_errors=True)
+        cmd = archive_open.unpack_cmd(path, inside, password)
+        if cmd is None:
+            clean()
+            QMessageBox.warning(self, "Unpack", "7z is not installed.")
+            return
+
+        def done():
+            clean()
+            if rest:
+                self.unpack(rest, dst_dir)
+
+        def fin(rc, err, lines):
+            if rc == 0:
+                got = os.listdir(inside)
+                self.transfer([os.path.join(inside, got[0])] if len(got) == 1 else [inside], dst_dir, True, done)
                 return
-            self.log_message(f"Archived → {out}")
-            self._refresh_side(second)
-        self._run_job(cmd, f"Creating {os.path.basename(out)}...", fin, cwd=cwd)
+            clean()
+            if rc > 0 and "password" in " ".join(lines).lower():
+                word, ok = QInputDialog.getText(self, "Unpack", ("Wrong password for " if password else "Password for ") + file,
+                                                QLineEdit.EchoMode.Password)
+                if ok and word:
+                    self.unpack(paths, dst_dir, word)
+            elif rc > 0:
+                QMessageBox.warning(self, "Unpack", f"{file}\ncould not be unpacked:\n{err}")
+        self._run_job(cmd, f"Unpacking {file}...", fin)
 
     def _twin_connect(self): #vers 1
         """Mount user@host:/path with sshfs in the second panel (ssh key or agent login)."""

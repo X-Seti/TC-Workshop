@@ -33,6 +33,7 @@ class CopyColumn(QWidget): #vers 1
     open_item = pyqtSignal()
     eject_item = pyqtSignal()
     archive_fwd = pyqtSignal()
+    unpack_fwd = pyqtSignal()
     connect_remote = pyqtSignal()
     open_phone = pyqtSignal()
 
@@ -50,7 +51,8 @@ class CopyColumn(QWidget): #vers 1
                  ("clone", "Clone: back up this whole folder; the next panel becomes an exact copy", self.clone_fwd),
                  ("dry", "Dry run: Mirror and Clone only list what they would do", None),
                  ("verify", "Verify: compare checksums, not size and time (slower, safest for transfers)", None),
-                 ("archive", "Archive the selection (or the whole folder) into the next panel", self.archive_fwd),
+                 ("archive", "Pack the selection (or the whole folder) into the other panel (Alt+F5)", self.archive_fwd),
+                 ("unpack", "Unpack the selected archives into the other panel (Alt+F9)", self.unpack_fwd),
                  ("connect", "Connect to another computer (sshfs, ssh key login) in the next panel", self.connect_remote),
                  ("phone", "Open the virtual phone, or a real one on USB, in the next panel", self.open_phone),
                  ("open", "Open the selected archive or mount the selected ISO / IMG", self.open_item),
@@ -95,10 +97,10 @@ class CopyColumn(QWidget): #vers 1
     def _apply(self): #vers 3
         fwd, back = ("-->", "<--") if self._horiz else ("v", "^")
         full = {"fwd": fwd, "back": back, "mirror": "Mirror " + fwd, "clone": "Clone " + fwd,
-                "dry": "Dry run", "verify": "Verify", "archive": "Archive",
+                "dry": "Dry run", "verify": "Verify", "archive": "Pack", "unpack": "Unpack",
                 "connect": "Connect", "phone": "Phone", "open": "Open", "eject": "Eject"}
         tight = {"fwd": fwd, "back": back, "mirror": "M" + fwd, "clone": "C" + fwd,
-                "dry": "Dry", "verify": "Ver", "archive": "Arc",
+                "dry": "Dry", "verify": "Ver", "archive": "Pack", "unpack": "Unpk",
                 "connect": "Conn", "phone": "Phone", "open": "Open", "eject": "Eject"}
         txt = tight if self._tight else full
         fm = self.fontMetrics()

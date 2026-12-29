@@ -18,7 +18,8 @@ Requires Python 3.10+ and PyQt6. rsync is needed for Mirror and Clone. 7z is nee
 - Mirror: update missing or older files in the next panel; extra files go to Trash or are deleted
 - Clone: the next panel becomes an exact copy of the first panel's folder
 - rsync does the work with a progress dialog; permission errors offer a retry as root (pkexec)
-- Archive: the selection or the whole folder into the next panel as tar.gz, tar.xz, tar.zst, zip or 7z (retry as root on permission errors)
+- Pack: the selection or the whole folder into the other panel as zip, 7z, tar.zst, tar.gz or tar.xz (retry as root on permission errors)
+- Unpack: zip, 7z, rar, tar, lha and more into the other panel, or here from right-click; asks for a password when one is needed
 - Connect: mount another computer with sshfs (user@host:/folder, ssh key or agent login) in a panel; Mirror, Clone and copy then move files between computers; Eject unmounts
 - Phone: opens the virtual phone, or a real Android phone on USB, in a panel (needs adb). Copy with progress and Cancel, Mirror, rename, delete; copying an .apk there offers to install it. The phone's Android folder is look only, except Copy, which asks first and merges
 - Files already there: Replace, Update (missing, different size or newer), Skip, Keep both or Cancel

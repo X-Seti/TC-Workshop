@@ -91,7 +91,7 @@ ACTIONS = {
     "copyback": "Copy from other panel", "move": "Move to other panel", "delete": "Delete",
     "rename": "Rename", "mkdir": "Make folder", "parent": "Parent folder", "root": "Root /",
     "home": "Home folder", "info": "Properties", "refresh": "Refresh", "search": "Search",
-    "open": "Open archive / image", "eject": "Eject", "archive": "Archive", "mirror": "Mirror",
+    "open": "Open archive / image", "eject": "Eject", "archive": "Pack into other panel", "unpack": "Unpack into other panel", "mirror": "Mirror",
     "clone": "Clone", "connect": "Connect to computer", "phone": "Open phone", "dry": "Dry run toggle",
     "verify": "Verify toggle", "compare": "Compare panels", "bulkrename": "Bulk rename",
     "checksum": "Checksum / verify", "dupes": "Find duplicates", "splitjoin": "Split / join file",
@@ -116,7 +116,7 @@ ACTION_ICONS = {
     "move": "export_icon", "delete": "delete_icon", "rename": "get_rename_icon", "mkdir": "get_new_folder_icon",
     "parent": "get_up_icon", "root": "folder_icon", "home": "get_home_icon", "info": "info_icon",
     "refresh": "get_refresh_icon", "search": "search_icon", "open": "open_icon", "eject": "eject_drive_icon",
-    "archive": "compress_icon", "mirror": "mirror_icon", "clone": "duplicate_icon", "connect": "get_link_icon", "phone": "phone_icon",
+    "archive": "compress_icon", "unpack": "package_icon", "mirror": "mirror_icon", "clone": "duplicate_icon", "connect": "get_link_icon", "phone": "phone_icon",
     "dry": "check_icon", "verify": "verify_disc_icon", "compare": "merge_files_icon", "bulkrename": "edit_icon",
     "checksum": "hex_hash_icon", "dupes": "duplicate_check_icon", "splitjoin": "split_faces_icon", "chmod": "lock_icon",
     "imgpeek": "package_icon", "install": "import_icon", "restore": "backup_now_icon",
@@ -167,11 +167,11 @@ def default_config() -> dict: #vers 2
         [_btn("All", b, "all", "none", w), _btn("Copy", gr, "copy", "copyback", w), _btn("MakeDir", y, "mkdir", fg=red),
          _btn("Search", g, "search", fg=ink), _btn("Open", o, "open", "eject"), _btn("Eject", g, "eject", fg=red)],
         [_btn("None", b, "none", fg=w), _btn("Move", gr, "move", fg=w), _btn("Rename", y, "rename", "info", red),
-         _btn("Archive", g, "archive", fg=ink), _btn("Verify", g, "verify", "dry", ink), _btn("Dry", g, "dry", fg=ink)],
+         _btn("Pack", g, "archive", "unpack", ink), _btn("Verify", g, "verify", "dry", ink), _btn("Dry", g, "dry", fg=ink)],
         [_btn("Parent", b, "parent", "root", w), _btn("Root", b, "root", fg=w), _btn("Delete", r, "delete", fg=w),
          _btn("Mirror", o, "mirror", "dry"), _btn("Clone", o, "clone", "dry"), _btn("Connect", g, "connect", fg=ink)],
         [_btn("Info", b, "info", fg=w), _btn("Home", b, "home", "refresh", w), _btn("Refresh", g, "refresh", fg=ink),
-         _btn("Phone", g, "phone", fg=ink), _btn("", g, ""), _btn("", g, "")],
+         _btn("Phone", g, "phone", fg=ink), _btn("Unpack", g, "unpack", fg=ink), _btn("", g, "")],
     ]
     tools = [_btn("Compare", b, "compare", fg=w), _btn("BulkRen", y, "bulkrename", fg=red), _btn("Checksum", g, "checksum", fg=ink),
              _btn("Dupes", o, "dupes"), _btn("Split", g, "splitjoin", fg=ink), _btn("Chmod", g, "chmod", fg=ink)]
@@ -250,6 +250,17 @@ def load_config() -> dict: #vers 2
                 if free is not None and not any(x.get("act") == "phone" for x in acts):
                     cfg["banks"][0]["buttons"][free] = _btn("Phone", wb_hex(0), "phone", fg=wb_hex(3))
                 save_config(cfg)
+            if not cfg.get("pack_bank"):                        # Archive became Pack; Unpack takes an empty slot
+                cfg["pack_bank"] = True
+                acts = [x for k in cfg["banks"] for x in k["buttons"]]
+                for x in acts:
+                    if x.get("act") == "archive" and x.get("label") == "Archive":
+                        x["label"] = "Pack"
+                        x["act2"] = x.get("act2") or "unpack"
+                free = next((x for x in cfg["banks"][0]["buttons"] if not x.get("act") and not x.get("label")), None)
+                if free is not None and not any(x.get("act") == "unpack" for x in acts):
+                    free.update(_btn("Unpack", wb_hex(0), "unpack", fg=wb_hex(3)))
+                save_config(cfg)
             return cfg
     except (OSError, ValueError):
         pass
@@ -322,6 +333,8 @@ def run_action(b, act: str, cmd: str = ""): #vers 2
         b._twin_eject()
     elif act == "archive":
         b._twin_archive()
+    elif act == "unpack":
+        b._twin_unpack()
     elif act == "mirror":
         b._twin_sync("mirror")
     elif act == "clone":

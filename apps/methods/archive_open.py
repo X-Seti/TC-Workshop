@@ -7,16 +7,21 @@ Archive Open - extract archives to a cache folder or mount disc images for brows
 
 ##Methods list -
 # archive_cmd
+# can_unpack
 # eject
 # extract_cmd
 # kind
 # mount_image
 # sshfs_cmd
+# stem
+# unpack_cmd
+# work_dir
 
 import os
 import re
 import shutil
 import subprocess
+import tempfile
 
 _ARCHIVE = ('.zip', '.7z', '.rar', '.tar', '.tar.gz', '.tgz', '.tar.bz2', '.tbz2',
             '.tar.xz', '.txz', '.tar.zst', '.cab', '.arj', '.lzh')
@@ -48,17 +53,50 @@ def extract_cmd(path: str):  #vers 1
 ARCHIVE_FORMATS = ('tar.gz', 'tar.xz', 'tar.zst', 'zip', '7z')
 
 
-def archive_cmd(fmt: str, out: str, names, root: bool = False): #vers 1
+def archive_cmd(fmt: str, out: str, names, root: bool = False): #vers 2
     """Command that archives names (relative to the working folder) into out, or None without 7z."""
     if fmt.startswith('tar.'):
         flag = {'tar.gz': '-czf', 'tar.xz': '-cJf', 'tar.zst': '--zstd -cf'}[fmt].split()
-        cmd = ['tar'] + flag + [out] + list(names)
+        cmd = ['tar'] + flag + [out, '--'] + list(names)
     else:
         exe = shutil.which('7z') or shutil.which('7zz')
         if exe is None:
             return None
-        cmd = [exe, 'a', '-y', out] + list(names)
+        cmd = [exe, 'a', '-y', '--', out] + list(names)
     return (['pkexec'] + cmd) if root else cmd
+
+
+_UNPACK = _ARCHIVE + ('.lha', '.lzx', '.zst', '.gz', '.bz2', '.xz', '.apk', '.jar', '.deb', '.rpm', '.cbz', '.cbr')
+
+
+def can_unpack(path: str) -> bool: #vers 1
+    """True for a file that Unpack knows."""
+    return path.lower().endswith(_UNPACK) and os.path.isfile(path)
+
+
+def stem(name: str) -> str: #vers 1
+    """Archive name without its ending; .tar.gz counts as one."""
+    end = max((e for e in _UNPACK if name.lower().endswith(e)), key=len, default='')
+    return name[:len(name) - len(end)] or name
+
+
+def unpack_cmd(path: str, dest: str, password: str = ''): #vers 1
+    """Command that unpacks path into dest, or None without 7z."""
+    if re.search(r'\.(tar(\.\w+)?|tgz|tbz2|txz)$', path.lower()):
+        return ['tar', '-xf', path, '-C', dest]
+    exe = shutil.which('7z') or shutil.which('7zz')
+    if exe is None:
+        return None
+    return [exe, 'x', '-y', '-o' + dest, '-p' + (password or 'none'), '--', path]     # a password, so it never waits for one
+
+
+def work_dir(dst: str) -> str: #vers 1
+    """Hidden folder to work in: beside the target when it can be, so the last step is a rename."""
+    from apps.methods import phone_fs
+    if not phone_fs.is_phone(dst) and os.access(dst, os.W_OK):
+        return tempfile.mkdtemp(prefix='.tc-pack-', dir=dst)
+    os.makedirs(_CACHE, exist_ok=True)
+    return tempfile.mkdtemp(prefix='pack-', dir=_CACHE)
 
 
 def sshfs_cmd(target: str): #vers 1

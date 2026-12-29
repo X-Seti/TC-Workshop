@@ -104,6 +104,15 @@ class TCWorkshop(RibbonIconsMixin, RibbonMixin, GUIWorkshop):  #vers 1
             kde_actions.extend_menu(m, both, self.browser._refresh_all_panels, self.browser)
             open_workshop.extend_menu(m, paths, self.browser)
             filetypes.extend_menu(m, paths)
+            from apps.methods import archive_open
+            right = self.browser._active_tree is getattr(self.browser, "_second_tree", None)
+            other = self.browser._side_path("left" if right else "right")
+            m.addSeparator()
+            if paths and all(archive_open.can_unpack(p) for p in paths):
+                m.addAction("Unpack here").triggered.connect(lambda _c=False: self.browser.unpack(paths, os.path.dirname(paths[0])))
+                m.addAction("Unpack into the other panel").triggered.connect(lambda _c=False: self.browser.unpack(paths, other))
+            m.addAction("Pack into the other panel...").triggered.connect(lambda _c=False: self.browser.pack(paths, other))
+            m.addSeparator()
             from apps.methods import amiga_disk
             if len(paths) == 1 and amiga_disk.is_disk(paths[0]):
                 d = paths[0]
@@ -175,7 +184,8 @@ class TCWorkshop(RibbonIconsMixin, RibbonMixin, GUIWorkshop):  #vers 1
         self.ribbon_button(rb, "text_smaller_icon", "Smaller text (Ctrl+-)", lambda: self._list_zoom(-2))
         self.ribbon_button(rb, "text_bigger_icon", "Bigger text (Ctrl++)", lambda: self._list_zoom(2))
         for keys, fn in (("Ctrl++", lambda: self._list_zoom(2)), ("Ctrl+=", lambda: self._list_zoom(2)),
-                         ("Ctrl+-", lambda: self._list_zoom(-2)), ("Ctrl+0", lambda: self._list_zoom(0))):
+                         ("Ctrl+-", lambda: self._list_zoom(-2)), ("Ctrl+0", lambda: self._list_zoom(0)),
+                         ("Alt+F5", lambda: self.browser._twin_archive()), ("Alt+F9", lambda: self.browser._twin_unpack())):
             QShortcut(QKeySequence(keys), self, activated=fn)
 
     def _view(self, mode: str): #vers 1
