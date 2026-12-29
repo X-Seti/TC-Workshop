@@ -6,6 +6,9 @@
 - Dec 29 2026 - Undo after cut and paste no longer deletes the moved files.
 - Dec 29 2026 - Ribbon: Icons, Compact and Details buttons (Ctrl+1, 2, 3), smaller and bigger text (Ctrl+-, Ctrl++, Ctrl+0). Icon and compact views show long names in full and follow the text size, as do the path boxes and the button bank.
 - Dec 29 2026 - Pack (Alt+F5) asks for a name and kind; Unpack (Alt+F9) puts archives into the other panel, or here from right-click. Loose files get their own folder, passwords are asked for, several archives go one after the other. Works to and from a phone.
+- Dec 29 2026 - Pack and Unpack show a percentage, the time left and the file they are on.
+- Dec 29 2026 - Delete on a phone: Delete or Cancel only, as there is no wastebin. Works inside the Android folder too; Android, data, obb and media themselves are kept.
+- Dec 29 2026 - Hidden files switch: ribbon button, Ctrl+H or Alt+., and right-click on empty space. Remembered.
 - Dec 25 2026 - Shared files matched to IMG Factory 1.6: 2 updated.
 - Dec 16 2026 - App Settings v115: export to Kvantum - flat controls drawn in the theme's colours, checked in Kvantum itself.
 - Dec 16 2026 - App Settings v114: Theme Gallery - previews of your themes and every desktop theme found on this computer, with search and light / dark filter.

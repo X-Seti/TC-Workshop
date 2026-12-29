@@ -180,6 +180,12 @@ class TCWorkshop(RibbonIconsMixin, RibbonMixin, GUIWorkshop):  #vers 1
             self._view_btns[key] = self.ribbon_button(rb, ico, f"{tip} view (Ctrl+{n})", lambda _c=False, k=key: self._view(k),
                                                       checkable=True)
             QShortcut(QKeySequence(f"Ctrl+{n}"), self, activated=lambda k=key: self._view(k))
+        self._hidden_btn = self.ribbon_button(rb, "hidden_files_icon", "Show hidden files (Ctrl+H)", self.browser.set_show_hidden,
+                                              checkable=True)
+        self._hidden_btn.setChecked(self.browser.browser_settings.get("show_hidden", False))
+        self.browser.hidden_seen = self._hidden_btn.setChecked
+        for keys in ("Ctrl+H", "Alt+."):
+            QShortcut(QKeySequence(keys), self, activated=lambda: self.browser.set_show_hidden(not self._hidden_btn.isChecked()))
         rb.addSeparator()
         self.ribbon_button(rb, "text_smaller_icon", "Smaller text (Ctrl+-)", lambda: self._list_zoom(-2))
         self.ribbon_button(rb, "text_bigger_icon", "Bigger text (Ctrl++)", lambda: self._list_zoom(2))

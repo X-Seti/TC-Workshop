@@ -5698,6 +5698,15 @@ class SVGIconFactory: #vers 8
         return SVGIconFactory._create_icon(svg_data, size, color)
 
     @staticmethod
+    def hidden_files_icon(size: int = 24, color: str = None) -> QIcon: #vers 1
+        """Dot file: a page with a dot in front of its lines"""
+        svg_data = '''<svg viewBox="0 0 24 24">
+            <path d="M5 2h9l5 5v15H5z" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round" stroke-dasharray="3 2.4"/>
+            <circle cx="8.8" cy="15.5" r="1.9" fill="currentColor"/><path d="M12.5 15.5h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>'''
+        return SVGIconFactory._create_icon(svg_data, size, color)
+
+    @staticmethod
     def phone_icon(size: int = 24, color: str = None) -> QIcon: #vers 1
         """Mobile phone"""
         svg_data = '''<svg viewBox="0 0 24 24">

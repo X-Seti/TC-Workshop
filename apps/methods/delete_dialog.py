@@ -1,4 +1,4 @@
-#this belongs in apps/methods/delete_dialog.py - Version: 1
+#this belongs in apps/methods/delete_dialog.py - Version: 2
 # X-Seti - November 17 2026 - TC Workshop - Delete requester: names, sizes, icons, trash or delete.
 
 """
@@ -45,8 +45,9 @@ def _size(path: str, limit: int = 20000) -> str: #vers 1
         return ""
 
 
-def ask(parent, entries: list, extra: int = 0) -> str: #vers 1
-    """entries: [(path, QIcon)]. Returns 'trash', 'delete' or ''. extra = hidden companion files."""
+def ask(parent, entries: list, extra: int = 0, trash: bool = True, note: str = "") -> str: #vers 2
+    """entries: [(path, QIcon)]. Returns 'trash', 'delete' or ''. extra = hidden companion files.
+    trash False: no wastebin there, so only Delete and Cancel."""
     dlg = QDialog(parent)
     dlg.setWindowTitle("Delete")
     dlg.setMinimumWidth(520)
@@ -65,7 +66,7 @@ def ask(parent, entries: list, extra: int = 0) -> str: #vers 1
     for r, (path, icon) in enumerate(entries):
         name = os.path.basename(path.rstrip(os.sep)) + (os.sep if os.path.isdir(path) else "")
         tbl.setItem(r, 0, QTableWidgetItem(name))
-        sz = QTableWidgetItem(_size(path))
+        sz = QTableWidgetItem("folder" if not trash and os.path.isdir(path) else _size(path))      # counting a phone's folder is slow
         sz.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         tbl.setItem(r, 1, sz)
         ic = QTableWidgetItem()
@@ -74,15 +75,21 @@ def ask(parent, entries: list, extra: int = 0) -> str: #vers 1
         tbl.setItem(r, 2, ic)
     tbl.setMinimumHeight(min(260, 30 * max(2, len(entries)) + 4))
     lay.addWidget(tbl)
+    if note:
+        lab = QLabel(note)
+        lab.setWordWrap(True)
+        lay.addWidget(lab)
     row = QHBoxLayout()
     row.addStretch()
     out = {"v": ""}
     for text, key in (("Move to trash", "trash"), ("Delete", "delete"), ("Cancel", "")):
+        if key == "trash" and not trash:
+            continue
         b = QPushButton(text)
+        b.setObjectName(key or "cancel")
         b.clicked.connect(lambda _c=False, k=key: (out.update(v=k), dlg.accept()))
         row.addWidget(b)
-        if key == "trash":
-            b.setDefault(True)
+        b.setDefault(key == ("trash" if trash else ""))
     lay.addLayout(row)
     dlg.exec()
     return out["v"]

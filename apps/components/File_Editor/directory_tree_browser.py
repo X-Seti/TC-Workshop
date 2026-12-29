@@ -166,6 +166,7 @@ standalone = False
 # rename_selected
 # save_browser_settings
 # search_files
+# set_show_hidden
 # setup_connections
 # setup_edit_menu
 # setup_file_menu
@@ -1089,7 +1090,8 @@ class DirectoryTreeBrowser(QWidget):
                 dlg.setRange(0, 100)
                 dlg.setValue(int(pc))
                 t = rest
-            dlg.setLabelText(f"{label}\n{t[:90]}")
+            dlg.setLabelText(label + "\n" + "\n".join(x[:90] for x in t.split("\t")))
+            dlg.setWindowTitle(f"{pc}% - {label}" if sign and pc.isdigit() else "Working")
         job.line.connect(show)
         dlg.canceled.connect(job.cancel)
 
@@ -1214,7 +1216,7 @@ class DirectoryTreeBrowser(QWidget):
 
     def _pack_run(self, fmt, file, names, cwd, dst_dir, work, root): #vers 1
         from apps.methods import archive_open
-        cmd = archive_open.archive_cmd(fmt, os.path.join(work, file), names, root)
+        cmd = archive_open.archive_cmd(fmt, os.path.join(work, file), names, cwd, root)
         clean = lambda: shutil.rmtree(work, ignore_errors=True)
         if cmd is None:
             clean()
@@ -1684,7 +1686,8 @@ class DirectoryTreeBrowser(QWidget):
         it that won't actually be read until it's genuinely expanded."""
         try:
             with os.scandir(dir_path) as it:
-                has_contents = next(it, None) is not None
+                every = self.browser_settings.get('show_hidden', False)
+                has_contents = any(every or not e.name.startswith('.') for e in it)
         except (PermissionError, OSError):
             has_contents = False
         if not has_contents:
@@ -2174,7 +2177,16 @@ class DirectoryTreeBrowser(QWidget):
             self.clipboard_files = []
         self.transfer(files, dest_dir, cut)
 
-    def _pane_menu(self, tree, global_pos): #vers 1
+    def set_show_hidden(self, on: bool): #vers 1
+        """Show or hide names that start with a dot, in both panels; remembered."""
+        self.browser_settings['show_hidden'] = bool(on)
+        self.save_browser_settings()
+        self._refresh_all_panels()
+        self.log_message("Hidden files shown" if on else "Hidden files hidden")
+        if getattr(self, 'hidden_seen', None):
+            self.hidden_seen(bool(on))
+
+    def _pane_menu(self, tree, global_pos): #vers 2
         """Menu for empty space in a pane: paste, new folder, select all, refresh."""
         self._active_tree = tree
         menu = QMenu(self)
@@ -2184,11 +2196,15 @@ class DirectoryTreeBrowser(QWidget):
         menu.addAction("New Folder", self.create_new_folder)
         menu.addSeparator()
         menu.addAction("Select All", tree.selectAll)
+        hid = menu.addAction("Show hidden files")
+        hid.setCheckable(True)
+        hid.setChecked(self.browser_settings.get('show_hidden', False))
+        hid.triggered.connect(self.set_show_hidden)
         menu.addAction("Refresh", self._refresh_all_panels)
         menu.exec(global_pos)
 
 
-    def delete_selected(self): #vers 8
+    def delete_selected(self): #vers 9
         active_tree = getattr(self, '_active_tree', self.tree)
         selected_items = active_tree.selectedItems()
         if not selected_items:
@@ -2200,19 +2216,15 @@ class DirectoryTreeBrowser(QWidget):
         shown = [(it.data(0, Qt.ItemDataRole.UserRole), it.icon(0) if it.data(0, amiga_info._ROLE_DONE) else own)
                  for it in selected_items if not it.isHidden()]
         shown = [e for e in shown if e[0]]
+        from apps.methods import phone_fs
+        paths = [it.data(0, Qt.ItemDataRole.UserRole) for it in selected_items]
+        paths = [p for p in paths if p]
+        if paths and phone_fs.is_phone(paths[0]):
+            self._phone_delete(paths, shown)
+            return
         how = delete_dialog.ask(self, shown, len(selected_items) - len(shown))
         if not how:
             return
-        paths = [item.data(0, Qt.ItemDataRole.UserRole) for item in selected_items]
-        from apps.methods import phone_fs
-        if any(phone_fs.is_locked(p) for p in paths):
-            QMessageBox.information(self, "Delete", "The phone's Android folder holds the apps' own files, so it is look only here.")
-            return
-        if how == 'trash' and any(phone_fs.is_phone(p) for p in paths):
-            if QMessageBox.question(self, "Delete", f"The phone has no wastebin.\nDelete {len(paths)} item(s) for good?") \
-                    != QMessageBox.StandardButton.Yes:
-                return
-            how = 'delete'
         try:
             if how == 'trash':
                 from send2trash import send2trash
@@ -2234,6 +2246,35 @@ class DirectoryTreeBrowser(QWidget):
         except Exception as e:
             QMessageBox.critical(self, "Delete Error", f"Error: {str(e)}")
 
+
+    def _phone_delete(self, paths: list, shown: list): #vers 1
+        """Delete on a phone, which has no wastebin."""
+        from apps.methods import delete_dialog, phone_fs
+        kept = [p for p in paths if phone_fs.is_kept(p)]
+        if kept:
+            QMessageBox.information(self, "Delete", f"{phone_fs.far_path(kept[0])}\n\nAndroid needs this folder itself.\n"
+                                    "Open it and delete what is inside.")
+            return
+        note = "A phone has no wastebin, so this deletes for good."
+        if any(phone_fs.is_locked(p) for p in paths):
+            note += "\nThese are apps' own files. An app that is still installed may lose its settings or have to download again."
+        if delete_dialog.ask(self, shown, 0, False, note) != 'delete':
+            return
+        folders = {os.path.dirname(p.rstrip(os.sep)) for p in paths}
+
+        def fin(rc, err, lines):
+            for folder in folders:
+                try:
+                    os.utime(folder)                                  # read its list again
+                except OSError:
+                    pass
+            self._refresh_all_panels()
+            if rc > 0:
+                QMessageBox.warning(self, "Delete", "Not everything could be deleted:\n" + "\n".join(
+                    ln for ln in lines if ": " in ln and " of " not in ln.split(": ")[0])[-900:])
+            elif rc == 0:
+                self.log_message(f"Deleted {len(paths)} item(s) on the phone")
+        self._run_job(phone_fs.delete_cmd(paths), "Deleting...", fin)
 
     def rename_selected(self): #vers 5
         first = getattr(self, '_active_tree', self.tree)

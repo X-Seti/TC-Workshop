@@ -1,4 +1,4 @@
-#this belongs in apps/methods/dir_sync.py - Version: 2
+#this belongs in apps/methods/dir_sync.py - Version: 3
 # X-Seti - November 16 2026 - IMG Factory 1.6 - Folder Mirror and Clone through rsync
 
 """
@@ -128,5 +128,5 @@ class SyncJob(QThread): #vers 1
         except OSError as e:
             self.done.emit(127, str(e), lines)
             return
-        errs = [l for l in lines if not _ITEM.match(l) and not _DEL.match(l)]
+        errs = [l for l in lines if not _ITEM.match(l) and not _DEL.match(l) and '%  ' not in l[:5] and '\t' not in l]
         self.done.emit(-1 if self._cancelled else rc, '\n'.join(errs[-8:]), lines)

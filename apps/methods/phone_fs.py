@@ -5,24 +5,29 @@
 Phone FS - shows the storage of an Android phone (virtual, or real over USB) as a normal folder.
 
 The Android folder on the phone holds the apps' own files, so it can be looked at but not changed;
-only the Copy button can put files there, after asking.
+only Copy and Delete work there, after asking.
+
 Runs as its own program:  python3 -m apps.methods.phone_fs mount SERIAL FOLDER
                           python3 -m apps.methods.phone_fs install SERIAL FILE.apk [...]
 """
 
 ##Methods list -
 # adb_path
+# delete_cmd
 # devices
 # far_path
 # install_cmd
+# is_kept
 # is_locked
 # is_phone
 # main
+# may_delete
 # mount
 # mounts
 # quote
 # serial_of
 # unmount
+# _delete
 # _install
 
 ##class PhoneFS: -
@@ -175,9 +180,44 @@ def unmount(mp: str) -> None: #vers 1
         pass
 
 
+def is_kept(path: str) -> bool: #vers 1
+    """True for the folders Android itself needs: the storage, Android, and its data, obb and media."""
+    s = _split(path) if path else None
+    return bool(s) and s[1].strip(os.sep).lower() in ("", "android", "android/data", "android/obb", "android/media")
+
+
+def delete_cmd(paths: list) -> list: #vers 1
+    """Command that deletes files and folders on the phone for good."""
+    return [sys.executable, os.path.abspath(__file__), "delete", serial_of(paths[0])] + [far_path(p) for p in paths]
+
+
 def install_cmd(serial: str, files) -> list: #vers 1
     """Command that installs .apk files on the phone."""
     return [sys.executable, os.path.abspath(__file__), "install", serial] + list(files)
+
+
+def may_delete(far: str) -> bool: #vers 1
+    """Only something inside the phone's storage, and none of the folders Android needs."""
+    parts = far.split("/")
+    if not far.startswith(FAR + "/") or "" in parts[1:] or "." in parts or ".." in parts:
+        return False
+    return "/".join(parts[2:]).lower() not in ("android", "android/data", "android/obb", "android/media")
+
+
+def _delete(serial: str, files: list) -> int: #vers 1
+    bad = 0
+    for i, f in enumerate(files, 1):
+        if not may_delete(f):
+            print(f"{f}: not deleted", flush=True)
+            return 1
+        print(f"{i} of {len(files)}: {os.path.basename(f)}", flush=True)
+        r = subprocess.run([adb_path(), "-s", serial, "shell", f"rm -rf {quote(f)} && [ ! -e {quote(f)} ]"], capture_output=True,
+                           text=True, errors="replace", stdin=subprocess.DEVNULL)
+        if r.returncode:
+            bad += 1
+            text = (r.stderr or r.stdout).strip()
+            print(f"{os.path.basename(f)}: {text.splitlines()[0][-200:] if text else 'the phone would not delete it'}", flush=True)
+    return 1 if bad else 0
 
 
 def _install(serial: str, files: list) -> int: #vers 1
@@ -450,6 +490,8 @@ class PhoneFS: #vers 1
 
 
 def main(args: list) -> int: #vers 1
+    if len(args) >= 3 and args[0] == "delete":
+        return _delete(args[1], args[2:])
     if len(args) >= 3 and args[0] == "install":
         return _install(args[1], args[2:])
     if len(args) == 3 and args[0] == "mount":

@@ -21,11 +21,13 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 _ARCHIVE = ('.zip', '.7z', '.rar', '.tar', '.tar.gz', '.tgz', '.tar.bz2', '.tbz2',
             '.tar.xz', '.txz', '.tar.zst', '.cab', '.arj', '.lzh')
 _IMAGE = ('.iso', '.img')
+_JOB = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'pack_job.py')
 _CACHE = os.path.join(os.path.expanduser('~'), '.cache', 'imgfactory')
 
 
@@ -53,17 +55,11 @@ def extract_cmd(path: str):  #vers 1
 ARCHIVE_FORMATS = ('tar.gz', 'tar.xz', 'tar.zst', 'zip', '7z')
 
 
-def archive_cmd(fmt: str, out: str, names, root: bool = False): #vers 2
-    """Command that archives names (relative to the working folder) into out, or None without 7z."""
-    if fmt.startswith('tar.'):
-        flag = {'tar.gz': '-czf', 'tar.xz': '-cJf', 'tar.zst': '--zstd -cf'}[fmt].split()
-        cmd = ['tar'] + flag + [out, '--'] + list(names)
-    else:
-        exe = shutil.which('7z') or shutil.which('7zz')
-        if exe is None:
-            return None
-        cmd = [exe, 'a', '-y', '--', out] + list(names)
-    return (['pkexec'] + cmd) if root else cmd
+def archive_cmd(fmt: str, out: str, names, cwd: str, root: bool = False): #vers 3
+    """Command that packs names (inside cwd) into out and reports how far it is, or None without 7z."""
+    if not fmt.startswith('tar.') and not (shutil.which('7z') or shutil.which('7zz')):
+        return None
+    return (['pkexec'] if root else []) + [sys.executable, _JOB, 'pack', fmt, out, cwd] + list(names)
 
 
 _UNPACK = _ARCHIVE + ('.lha', '.lzx', '.zst', '.gz', '.bz2', '.xz', '.apk', '.jar', '.deb', '.rpm', '.cbz', '.cbr')
@@ -80,14 +76,11 @@ def stem(name: str) -> str: #vers 1
     return name[:len(name) - len(end)] or name
 
 
-def unpack_cmd(path: str, dest: str, password: str = ''): #vers 1
-    """Command that unpacks path into dest, or None without 7z."""
-    if re.search(r'\.(tar(\.\w+)?|tgz|tbz2|txz)$', path.lower()):
-        return ['tar', '-xf', path, '-C', dest]
-    exe = shutil.which('7z') or shutil.which('7zz')
-    if exe is None:
+def unpack_cmd(path: str, dest: str, password: str = ''): #vers 2
+    """Command that unpacks path into dest and reports how far it is, or None without 7z."""
+    if not re.search(r'\.(tar(\.\w+)?|tgz|tbz2|txz)$', path.lower()) and not (shutil.which('7z') or shutil.which('7zz')):
         return None
-    return [exe, 'x', '-y', '-o' + dest, '-p' + (password or 'none'), '--', path]     # a password, so it never waits for one
+    return [sys.executable, _JOB, 'unpack', path, dest] + ([password] if password else [])
 
 
 def work_dir(dst: str) -> str: #vers 1
