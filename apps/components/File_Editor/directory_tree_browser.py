@@ -1,4 +1,4 @@
-#this belongs in apps/components/File_Editor/directory_tree_browser.py - Version: 26
+#this belongs in apps/components/File_Editor/directory_tree_browser.py - Version: 28
 # X-Seti - January10 2026 - IMG Factory 1.6 - Complete Directory Tree Browser
 """
 COMPLETE DIRECTORY TREE BROWSER
@@ -175,6 +175,7 @@ standalone = False
 # show_context_menu
 # show_file_properties
 # show_file_search_dialog
+# transfer
 
 #TODO; The folder list folders need to be closed, until the folder is opened to show it's contents.
 #Have different View options, SHow everything with icons, detailed list, short list, replicating a proper file browser.
@@ -858,6 +859,7 @@ class DirectoryTreeBrowser(QWidget):
             self._copy_col.clone_fwd.connect(lambda: self._twin_sync('clone'))
             self._copy_col.archive_fwd.connect(self._twin_archive)
             self._copy_col.connect_remote.connect(self._twin_connect)
+            self._copy_col.open_phone.connect(self._twin_phone)
             self._copy_col.open_item.connect(self._twin_open_item)
             self._copy_col.eject_item.connect(self._twin_eject)
             self._twin_splitter.insertWidget(1, self._copy_col)
@@ -915,39 +917,115 @@ class DirectoryTreeBrowser(QWidget):
         else:
             self._copy_selected_files(second, first)
 
-    def _copy_selected_files(self, src_side: str = 'left', dst_side: str = 'right'): #vers 4
-        """Copy selected files from one panel to the other."""
-        try:
-            src_tree = self._side_tree(src_side)
-            dst_path = self._side_path(dst_side)
-            selected = src_tree.selectedItems()
-            if not selected:
-                return
-            if not os.path.isdir(dst_path):
-                from PyQt6.QtWidgets import QMessageBox
-                QMessageBox.warning(self, "Copy", f"Destination not valid:\n{dst_path}")
-                return
+    def _copy_selected_files(self, src_side: str = 'left', dst_side: str = 'right', move: bool = False): #vers 6
+        """Copy or move the selection from one panel to the other."""
+        dst_path = self._side_path(dst_side)
+        if not os.path.isdir(dst_path):
+            QMessageBox.warning(self, "Copy", f"Destination not valid:\n{dst_path}")
+            return
+        self.transfer([i.data(0, Qt.ItemDataRole.UserRole) for i in self._side_tree(src_side).selectedItems()], dst_path, move)
 
-            copied_dests = []
-            for item in selected:
-                src = item.data(0, Qt.ItemDataRole.UserRole)
-                if src and os.path.exists(src):
-                    from apps.methods.dragdrop_functions import unique_name
-                    dst = unique_name(os.path.join(dst_path, os.path.basename(src.rstrip(os.sep))))
-                    if os.path.isdir(src):
-                        shutil.copytree(src, dst, symlinks=True)
-                    else:
-                        shutil.copy2(src, dst)
-                    copied_dests.append(dst)
+    def transfer(self, paths: list, dst_path: str, move: bool = False): #vers 1
+        """Copy or move paths into a folder, here or on a phone. Asks about anything already there."""
+        from apps.methods import phone_fs, transfer_ask
+        from apps.methods.dragdrop_functions import unique_name
+        title = "Move" if move else "Copy"
+        paths = [p for p in paths if p and os.path.lexists(p)]
+        if not paths:
+            return
+        if getattr(self, '_transfer_on', False):
+            QMessageBox.information(self, title, "Another copy is still running.")
+            return
+        locked = phone_fs.is_locked(dst_path)
+        if move and any(phone_fs.is_locked(p) for p in paths):
+            QMessageBox.information(self, title, "The phone's Android folder holds the apps' own files.\nCopy them instead.")
+            return
+        if locked:                                                   # an app's own files
+            names = "\n".join(os.path.basename(p.rstrip(os.sep)) for p in paths[:10])
+            yes = QMessageBox.StandardButton.Yes
+            if QMessageBox.question(self, title, f"This is where the phone's apps keep their own files.\n\n{names}\n\ngoes into  "
+                                    f"{phone_fs.far_path(dst_path)}\n\nClose the game or app on the phone first. Go ahead?",
+                                    yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) != yes:
+                return
+        apks = [p for p in paths if p.lower().endswith(".apk") and os.path.isfile(p) and not phone_fs.is_phone(p)]
+        if apks and not locked and phone_fs.is_phone(dst_path):
+            box = QMessageBox(self)
+            box.setWindowTitle("Phone")
+            box.setText("Install on the phone, or only copy the file?\n\n" + "\n".join(os.path.basename(p) for p in apks[:10]))
+            inst = box.addButton("Install", QMessageBox.ButtonRole.AcceptRole)
+            only = box.addButton(title, QMessageBox.ButtonRole.ActionRole)
+            box.addButton(QMessageBox.StandardButton.Cancel)
+            box.exec()
+            if box.clickedButton() is inst:
+                rest = [p for p in paths if p not in apks]
 
-            if copied_dests:
-                self.undo_stack.append({'action': 'copy', 'paths': copied_dests})
+                def installed(rc, err, lines):
+                    if rc > 0:
+                        QMessageBox.warning(self, "Install", f"It would not install:\n{err}")
+                    elif rc == 0:
+                        self.log_message(f"Installed {len(apks)} app(s) on the phone")
+                        self.transfer(rest, dst_path, move)
+                self._run_job(phone_fs.install_cmd(phone_fs.serial_of(dst_path), apks), "Installing...", installed)
+                return
+            if box.clickedButton() is not only:
+                return
+        real, items, clash, taken = os.path.realpath(dst_path), [], [], set()
+        for p in paths:
+            src = os.path.join(os.path.realpath(os.path.dirname(p.rstrip(os.sep))), os.path.basename(p.rstrip(os.sep)))
+            if (real + os.sep).startswith(src + os.sep):
+                QMessageBox.warning(self, title, f"{os.path.basename(src)}\ncan't go into itself.")
+                return
+            d = os.path.join(dst_path, os.path.basename(src))
+            if d in taken or (move and os.path.dirname(src) == real):
+                continue
+            taken.add(d)
+            if os.path.dirname(src) == real:                         # copied beside itself
+                items.append((p, unique_name(d), "new"))
+            elif os.path.lexists(d):
+                clash.append((p, d))
+            else:
+                items.append((p, d, "new"))
+        same = ""
+        for n, (p, d) in enumerate(clash):
+            how = same
+            if not how:
+                how, rest = transfer_ask.ask(self, p, d, len(clash) - n - 1, not locked)
+                if not how:
+                    return
+                same = how if rest else ""
+            if how == "both":
+                items.append((p, unique_name(d), "new"))
+            elif how != "skip" or os.path.isdir(p):
+                items.append((p, d, how))
+        if not items:
+            self.log_message("Nothing to copy")
+            return
+
+        def fin(rc, err, lines):
+            self._transfer_on = False
+            bad = [ln[2:] for ln in lines if ln.startswith("! ")]
+            count = next((ln[2:] for ln in lines if ln.startswith("= ")), "")
+            fresh = [d for _p, d, how in items if how == "new" and os.path.lexists(d)]
+            if fresh and not move and rc == 0:
+                self.undo_stack.append({'action': 'copy', 'paths': fresh})
                 self.redo_stack.clear()
-                self.log_message(f"Copied {len(copied_dests)} item(s) → {dst_path}")
-            self._refresh_side(dst_side)
-
-        except Exception as e:
-            print(f"Copy error: {e}")
+            for folder in {dst_path} | {os.path.dirname(p.rstrip(os.sep)) for p, _d, _h in items}:
+                if phone_fs.is_phone(folder):                         # adb worked behind the folder's back
+                    try:
+                        os.utime(folder)
+                    except OSError:
+                        pass
+            self._refresh_all_panels()
+            if rc > 0:
+                more = f"\n... and {len(bad) - 8} more" if len(bad) > 8 else ""
+                QMessageBox.warning(self, title, (f"{len(bad)} could not be done. The rest was.\n\n" if count else "")
+                                    + ("\n".join(bad[:8]) + more if bad else err))
+            elif rc == 0:
+                self.log_message(f"{'Moved' if move else 'Copied'} {count} file(s) → {dst_path}")
+            else:
+                self.log_message(f"{title} stopped; what was finished is kept")
+        self._transfer_on = True
+        self._run_job(transfer_ask.command(items, move), "Moving..." if move else "Copying...", fin)
 
     def _twin_paths_ok(self, title: str): #vers 1
         """(src, dst, second side) of the two panels, or None after a warning."""
@@ -979,7 +1057,7 @@ class DirectoryTreeBrowser(QWidget):
             return True
         return None
 
-    def _run_job(self, cmd, label: str, done_cb, cwd=None): #vers 2
+    def _run_job(self, cmd, label: str, done_cb, cwd=None): #vers 3
         """Run a command in a thread with a cancellable busy dialog."""
         from PyQt6.QtWidgets import QProgressDialog
         from apps.methods.dir_sync import SyncJob
@@ -988,7 +1066,17 @@ class DirectoryTreeBrowser(QWidget):
         dlg.setWindowModality(Qt.WindowModality.WindowModal)
         dlg.setMinimumDuration(0)
         job = SyncJob(cmd, self, cwd)
-        job.line.connect(lambda t: dlg.setLabelText(f"{label}\n{t[:90]}"))
+        dlg.setAutoReset(False)
+        dlg.setMinimumWidth(420)
+
+        def show(t):
+            pc, sign, rest = t.partition("%  ")
+            if sign and pc.isdigit():
+                dlg.setRange(0, 100)
+                dlg.setValue(int(pc))
+                t = rest
+            dlg.setLabelText(f"{label}\n{t[:90]}")
+        job.line.connect(show)
         dlg.canceled.connect(job.cancel)
 
         def fin(rc, err, lines):
@@ -1080,9 +1168,10 @@ class DirectoryTreeBrowser(QWidget):
                 return
         self._sync_step('run')
 
-    def _is_remote(self, path: str) -> bool: #vers 1
-        """True when path is inside an sshfs connection."""
-        return any(i['method'] == 'sshfs' and path.startswith(i['path'])
+    def _is_remote(self, path: str) -> bool: #vers 2
+        """True when path is inside an sshfs connection or on a phone."""
+        from apps.methods import phone_fs
+        return phone_fs.is_phone(path) or any(i['method'] == 'sshfs' and path.startswith(i['path'])
                    for i in getattr(self, '_opened_items', []))
 
     def _twin_archive(self): #vers 1
@@ -1161,6 +1250,64 @@ class DirectoryTreeBrowser(QWidget):
             st.setValue("recent_remotes", [target] + [r for r in recent if r != target][:9])
             self._opened(second, prev, mp, 'sshfs')
         self._run_job(cmd, f"Connecting to {target}...", fin)
+
+    def _twin_phone(self): #vers 1
+        """Open a running virtual phone, or a real one on USB, in the next panel."""
+        from PyQt6.QtWidgets import QApplication, QInputDialog, QMessageBox
+        from apps.methods import phone_fs
+        if phone_fs.adb_path() is None:
+            QMessageBox.warning(self, "Phone", "adb is not installed.\nIt comes with the Android SDK, or the android-tools package.")
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            found = phone_fs.devices()
+        except (OSError, subprocess.SubprocessError) as e:
+            found = str(e)
+        finally:
+            QApplication.restoreOverrideCursor()
+        if isinstance(found, str):
+            QMessageBox.warning(self, "Phone", f"Could not look for a phone:\n{found}")
+            return
+        ready = [d for d in found if d[2] == "device"]
+        if not ready:
+            if any(d[2] == "unauthorized" for d in found):
+                QMessageBox.information(self, "Phone", "Look at the phone's screen and allow this computer,\nthen press Phone again.")
+            elif found:
+                QMessageBox.information(self, "Phone", "The phone is still starting. Press Phone again in a moment.")
+            else:
+                start = os.path.expanduser("~/.local/bin/android-games")
+                if os.access(start, os.X_OK):
+                    if QMessageBox.question(self, "Phone", "No phone is running.\nStart the virtual phone?") \
+                            == QMessageBox.StandardButton.Yes:
+                        subprocess.Popen([start], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                         stderr=subprocess.DEVNULL, start_new_session=True)
+                        self.log_message("Starting the virtual phone; press Phone again when it is up")
+                else:
+                    QMessageBox.information(self, "Phone", "No phone found.\nStart the virtual phone, or plug one in with USB debugging on.")
+            return
+        serial, name, _state = ready[0]
+        if len(ready) > 1:
+            names = [f"{d[1]}  ({d[0]})" for d in ready]
+            pick, ok = QInputDialog.getItem(self, "Phone", "Which phone?", names, 0, False)
+            if not ok:
+                return
+            serial, name, _state = ready[names.index(pick)]
+        second = self._twin_sides()[1]
+        prev = self._side_path(second)
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            folder, why = phone_fs.mount(serial, name), ""
+        except (OSError, RuntimeError) as e:
+            folder, why = "", str(e)
+        finally:
+            QApplication.restoreOverrideCursor()
+        if not folder:
+            QMessageBox.warning(self, "Phone", f"Could not open the phone:\n{why}")
+            return
+        if any(i['path'] == folder for i in getattr(self, '_opened_items', [])):
+            self._twin_navigate(folder, second)
+            return
+        self._opened(second, os.path.expanduser("~") if phone_fs.is_phone(prev) else prev, folder, 'phone')
 
     def _twin_open_item(self): #vers 2
         """Open the selected archive (extracted copy) or mount the selected ISO / IMG."""
@@ -1963,42 +2110,15 @@ class DirectoryTreeBrowser(QWidget):
         """Cut selected files; the move happens on paste."""
         self._clip_selection('cut')
 
-    def paste_files(self): #vers 3
+    def paste_files(self): #vers 4
         """Paste into the folder of the pane last used."""
-        from apps.methods.dragdrop_functions import unique_name
         dest_dir = self._active_dir()
         if not self.clipboard_files or not dest_dir or not os.path.isdir(dest_dir):
             return
-        try:
-            undo_entry = {
-                'action': 'paste',
-                'operation': self.clipboard_operation,
-                'sources': self.clipboard_files[:],
-                'destinations': [],
-                'parent': dest_dir
-            }
-            for src in self.clipboard_files:
-                if not os.path.exists(src):
-                    continue
-                if self.clipboard_operation == 'cut' and os.path.dirname(os.path.realpath(src)) == os.path.realpath(dest_dir):
-                    continue
-                dest = unique_name(os.path.join(dest_dir, os.path.basename(src.rstrip(os.sep))))
-                undo_entry['destinations'].append(dest)
-                if self.clipboard_operation == 'copy':
-                    if os.path.isdir(src):
-                        shutil.copytree(src, dest, symlinks=True)
-                    else:
-                        shutil.copy2(src, dest)
-                elif self.clipboard_operation == 'cut':
-                    shutil.move(src, dest)
-            self._refresh_all_panels()
-            self.log_message(f"Pasted {len(undo_entry['destinations'])} item(s)")
-            self.undo_stack.append(undo_entry)
-            self.redo_stack.clear()
-            if self.clipboard_operation == 'cut':
-                self.clipboard_files = []
-        except Exception as e:
-            QMessageBox.critical(self, "Paste Error", f"Error: {str(e)}")
+        files, cut = self.clipboard_files[:], self.clipboard_operation == 'cut'
+        if cut:
+            self.clipboard_files = []
+        self.transfer(files, dest_dir, cut)
 
     def _pane_menu(self, tree, global_pos): #vers 1
         """Menu for empty space in a pane: paste, new folder, select all, refresh."""
@@ -2014,7 +2134,7 @@ class DirectoryTreeBrowser(QWidget):
         menu.exec(global_pos)
 
 
-    def delete_selected(self): #vers 7
+    def delete_selected(self): #vers 8
         active_tree = getattr(self, '_active_tree', self.tree)
         selected_items = active_tree.selectedItems()
         if not selected_items:
@@ -2030,6 +2150,15 @@ class DirectoryTreeBrowser(QWidget):
         if not how:
             return
         paths = [item.data(0, Qt.ItemDataRole.UserRole) for item in selected_items]
+        from apps.methods import phone_fs
+        if any(phone_fs.is_locked(p) for p in paths):
+            QMessageBox.information(self, "Delete", "The phone's Android folder holds the apps' own files, so it is look only here.")
+            return
+        if how == 'trash' and any(phone_fs.is_phone(p) for p in paths):
+            if QMessageBox.question(self, "Delete", f"The phone has no wastebin.\nDelete {len(paths)} item(s) for good?") \
+                    != QMessageBox.StandardButton.Yes:
+                return
+            how = 'delete'
         try:
             if how == 'trash':
                 from send2trash import send2trash

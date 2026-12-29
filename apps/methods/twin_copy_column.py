@@ -1,4 +1,4 @@
-#this belongs in apps/methods/twin_copy_column.py - Version: 3
+#this belongs in apps/methods/twin_copy_column.py - Version: 4
 # X-Seti - November 16 2026 - IMG Factory 1.6 - Twin panel copy column
 
 """
@@ -34,8 +34,9 @@ class CopyColumn(QWidget): #vers 1
     eject_item = pyqtSignal()
     archive_fwd = pyqtSignal()
     connect_remote = pyqtSignal()
+    open_phone = pyqtSignal()
 
-    def __init__(self, parent=None): #vers 1
+    def __init__(self, parent=None): #vers 2
         super().__init__(parent)
         self._horiz = True
         self._tight = False
@@ -51,6 +52,7 @@ class CopyColumn(QWidget): #vers 1
                  ("verify", "Verify: compare checksums, not size and time (slower, safest for transfers)", None),
                  ("archive", "Archive the selection (or the whole folder) into the next panel", self.archive_fwd),
                  ("connect", "Connect to another computer (sshfs, ssh key login) in the next panel", self.connect_remote),
+                 ("phone", "Open the virtual phone, or a real one on USB, in the next panel", self.open_phone),
                  ("open", "Open the selected archive or mount the selected ISO / IMG", self.open_item),
                  ("eject", "Eject: unmount opened images and remove extracted archives", self.eject_item)]
         self._btns = {}
@@ -90,14 +92,14 @@ class CopyColumn(QWidget): #vers 1
                                else QBoxLayout.Direction.LeftToRight)
         self._apply()
 
-    def _apply(self): #vers 2
+    def _apply(self): #vers 3
         fwd, back = ("-->", "<--") if self._horiz else ("v", "^")
         full = {"fwd": fwd, "back": back, "mirror": "Mirror " + fwd, "clone": "Clone " + fwd,
                 "dry": "Dry run", "verify": "Verify", "archive": "Archive",
-                "connect": "Connect", "open": "Open", "eject": "Eject"}
+                "connect": "Connect", "phone": "Phone", "open": "Open", "eject": "Eject"}
         tight = {"fwd": fwd, "back": back, "mirror": "M" + fwd, "clone": "C" + fwd,
                 "dry": "Dry", "verify": "Ver", "archive": "Arc",
-                "connect": "Conn", "open": "Open", "eject": "Eject"}
+                "connect": "Conn", "phone": "Phone", "open": "Open", "eject": "Eject"}
         txt = tight if self._tight else full
         fm = self.fontMetrics()
         w = max(54 if self._tight else 92, max(fm.horizontalAdvance(t) for t in txt.values()) + 24)

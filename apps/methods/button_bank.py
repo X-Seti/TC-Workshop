@@ -1,4 +1,4 @@
-#this belongs in apps/methods/button_bank.py - Version: 5
+#this belongs in apps/methods/button_bank.py - Version: 7
 # X-Seti - November 17 2026 - TC Workshop - Amiga Style button bank
 
 """
@@ -70,14 +70,13 @@ Amiga Style button bank - Directory Opus style coloured buttons under the twin p
 import json
 import os
 import shlex
-import shutil
 from pathlib import Path
 
 from PyQt6.QtCore import QEvent, QMimeData, QPoint, QProcess, QSize, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QDrag, QPainter, QPolygon
+from PyQt6.QtGui import QColor, QDrag, QFontMetrics, QPainter, QPolygon
 from apps.methods.wb_palette import WB39, wb_hex
 from PyQt6.QtWidgets import (QColorDialog, QComboBox, QDialog, QGridLayout, QHBoxLayout,
-                             QFrame, QInputDialog, QLabel, QScrollArea, QLineEdit, QMessageBox, QPushButton,
+                             QFrame, QInputDialog, QLabel, QScrollArea, QLineEdit, QMessageBox, QPushButton, QSizePolicy,
                              QVBoxLayout, QWidget)
 
 _DRIVE_PENS = [("#ffffff", "#000000"), ("#ff8800", "#000000"), ("#0055aa", "#ffffff"), ("#000000", "#ffffff"),
@@ -93,7 +92,7 @@ ACTIONS = {
     "rename": "Rename", "mkdir": "Make folder", "parent": "Parent folder", "root": "Root /",
     "home": "Home folder", "info": "Properties", "refresh": "Refresh", "search": "Search",
     "open": "Open archive / image", "eject": "Eject", "archive": "Archive", "mirror": "Mirror",
-    "clone": "Clone", "connect": "Connect to computer", "dry": "Dry run toggle",
+    "clone": "Clone", "connect": "Connect to computer", "phone": "Open phone", "dry": "Dry run toggle",
     "verify": "Verify toggle", "compare": "Compare panels", "bulkrename": "Bulk rename",
     "checksum": "Checksum / verify", "dupes": "Find duplicates", "splitjoin": "Split / join file",
     "chmod": "Touch / chmod", "imgpeek": "IMG contents", "install": "Install to other panel (backup)",
@@ -117,7 +116,7 @@ ACTION_ICONS = {
     "move": "export_icon", "delete": "delete_icon", "rename": "get_rename_icon", "mkdir": "get_new_folder_icon",
     "parent": "get_up_icon", "root": "folder_icon", "home": "get_home_icon", "info": "info_icon",
     "refresh": "get_refresh_icon", "search": "search_icon", "open": "open_icon", "eject": "eject_drive_icon",
-    "archive": "compress_icon", "mirror": "mirror_icon", "clone": "duplicate_icon", "connect": "get_link_icon",
+    "archive": "compress_icon", "mirror": "mirror_icon", "clone": "duplicate_icon", "connect": "get_link_icon", "phone": "phone_icon",
     "dry": "check_icon", "verify": "verify_disc_icon", "compare": "merge_files_icon", "bulkrename": "edit_icon",
     "checksum": "hex_hash_icon", "dupes": "duplicate_check_icon", "splitjoin": "split_faces_icon", "chmod": "lock_icon",
     "imgpeek": "package_icon", "install": "import_icon", "restore": "backup_now_icon",
@@ -159,7 +158,7 @@ def _btn(label, bg, act, act2="", fg=None, cmd=""): #vers 1
     return {"label": label, "fg": fg or wb_hex(16), "bg": bg, "act": act, "act2": act2, "cmd": cmd}
 
 
-def default_config() -> dict: #vers 1
+def default_config() -> dict: #vers 2
     """Dopus style first bank: 6 columns, 4 rows."""
     g, b, o, r, gr, y = wb_hex(0), wb_hex(3), wb_hex(9), wb_hex(142), wb_hex(115), wb_hex(86)
     w = wb_hex(2)
@@ -172,7 +171,7 @@ def default_config() -> dict: #vers 1
         [_btn("Parent", b, "parent", "root", w), _btn("Root", b, "root", fg=w), _btn("Delete", r, "delete", fg=w),
          _btn("Mirror", o, "mirror", "dry"), _btn("Clone", o, "clone", "dry"), _btn("Connect", g, "connect", fg=ink)],
         [_btn("Info", b, "info", fg=w), _btn("Home", b, "home", "refresh", w), _btn("Refresh", g, "refresh", fg=ink),
-         _btn("", g, ""), _btn("", g, ""), _btn("", g, "")],
+         _btn("Phone", g, "phone", fg=ink), _btn("", g, ""), _btn("", g, "")],
     ]
     tools = [_btn("Compare", b, "compare", fg=w), _btn("BulkRen", y, "bulkrename", fg=red), _btn("Checksum", g, "checksum", fg=ink),
              _btn("Dupes", o, "dupes"), _btn("Split", g, "splitjoin", fg=ink), _btn("Chmod", g, "chmod", fg=ink)]
@@ -204,7 +203,7 @@ def resize_grid(cfg: dict, cols: int, rows: int): #vers 1
     cfg["cols"], cfg["rows"] = cols, rows
 
 
-def load_config() -> dict: #vers 1
+def load_config() -> dict: #vers 2
     """Read the saved bank config; defaults when missing or broken."""
     try:
         with open(CONFIG_PATH, "r", encoding="utf-8") as f:
@@ -243,6 +242,14 @@ def load_config() -> dict: #vers 1
                             if r < rows and c < cols and k < len(bank["buttons"]) and not bank["buttons"][k].get("act"):
                                 bank["buttons"][k] = btn
                 save_config(cfg)
+            if not cfg.get("phone_bank"):                       # one Phone button, in the first empty slot
+                cfg["phone_bank"] = True
+                acts = [x for k in cfg["banks"] for x in k["buttons"]]
+                free = next((i for i, x in enumerate(cfg["banks"][0]["buttons"])
+                             if not x.get("act") and not x.get("label")), None)
+                if free is not None and not any(x.get("act") == "phone" for x in acts):
+                    cfg["banks"][0]["buttons"][free] = _btn("Phone", wb_hex(0), "phone", fg=wb_hex(3))
+                save_config(cfg)
             return cfg
     except (OSError, ValueError):
         pass
@@ -276,7 +283,7 @@ def _selected(b, side: str) -> list: #vers 1
     return out
 
 
-def run_action(b, act: str, cmd: str = ""): #vers 1
+def run_action(b, act: str, cmd: str = ""): #vers 2
     """Run one bank action on the browser b."""
     side = _active_side(b)
     tree = b._side_tree(side)
@@ -291,16 +298,7 @@ def run_action(b, act: str, cmd: str = ""): #vers 1
     elif act == "copyback":
         b._copy_selected_files(_other(side), side)
     elif act == "move":
-        dst = b._side_path(_other(side))
-        paths = _selected(b, side)
-        if paths and os.path.isdir(dst):
-            for p in paths:
-                try:
-                    shutil.move(p, os.path.join(dst, os.path.basename(p)))
-                except (OSError, shutil.Error) as e:
-                    QMessageBox.warning(b, "Move", str(e))
-                    break
-            b._refresh_all_panels()
+        b._copy_selected_files(side, _other(side), True)
     elif act == "delete":
         b.delete_selected()
     elif act == "rename":
@@ -330,6 +328,8 @@ def run_action(b, act: str, cmd: str = ""): #vers 1
         b._twin_sync("clone")
     elif act == "connect":
         b._twin_connect()
+    elif act == "phone":
+        b._twin_phone()
     elif act in ("dry", "verify"):
         b._copy_col._btns[act].toggle()
     elif act == "macro" and cmd:
@@ -464,7 +464,7 @@ class BankButton(QPushButton): #vers 2
 class ButtonBank(QWidget): #vers 1
     """Grid of coloured buttons; left click runs act, right click runs act2."""
 
-    def __init__(self, browser, parent=None): #vers 1
+    def __init__(self, browser, parent=None): #vers 2
         super().__init__(parent)
         self._browser = browser
         self._cfg = load_config()
@@ -475,7 +475,9 @@ class ButtonBank(QWidget): #vers 1
         self._drives = QScrollArea()
         self._drives.setFrameShape(QFrame.Shape.NoFrame)
         self._drives.setWidgetResizable(True)
-        self._drives.setFixedWidth(84)
+        self._drives.setFixedWidth(84 + self._drives.verticalScrollBar().sizeHint().width())
+        self._drives.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Ignored)   # a long list scrolls
+        self._drives.setMinimumHeight(0)
         self._drives.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._dbox = QWidget()
         self._dlay = QVBoxLayout(self._dbox)
@@ -505,6 +507,7 @@ class ButtonBank(QWidget): #vers 1
         if sig == self._dsig and not force:
             return
         self._dsig = sig
+        self._drives.setFixedWidth(84 * self._pt() // 10 + self._drives.verticalScrollBar().sizeHint().width())
         while self._dlay.count():
             w = self._dlay.takeAt(0).widget()
             if w:
@@ -535,7 +538,7 @@ class ButtonBank(QWidget): #vers 1
         else:
             self._browser._twin_navigate(path, side)
 
-    def _rebuild(self): #vers 2
+    def _rebuild(self): #vers 3
         """Draw the current bank; Amiga colours only with Amiga Style, else theme colours."""
         am = bool(self._cfg.get("amiga"))
         self._extra = None
@@ -548,6 +551,9 @@ class ButtonBank(QWidget): #vers 1
         banks = self._cfg["banks"]
         idx = min(self._cfg.get("bank", 0), len(banks) - 1)
         cols, rows = grid_size(self._cfg)
+        for i in range(self._grid.rowCount()):
+            self._grid.setRowStretch(i, 0)
+        self._grid.setRowStretch(rows + 1, 1)                        # spare height goes below, not between the buttons
         for i, spec in enumerate(banks[idx]["buttons"][:cols * rows]):
             b = BankButton(spec.get("label", ""))
             b.bar = self._cfg.get('bar', wb_hex(0))
@@ -584,13 +590,22 @@ class ButtonBank(QWidget): #vers 1
             t.clicked.connect(lambda _c=False, f=fn: f())
             self._grid.addWidget(t, rows, cols - 3 + n)
 
-    def _theme_css(self, b) -> str: #vers 1
+    def _theme_css(self, b) -> str: #vers 2
         """Theme mode button style: small padding, exact height from Settings (beats theme min/max)."""
         h = int(self._cfg.get("height", 0))
         if h > 0:
             h = max(8, h - self._box_extra())
-        hh = f"min-height:{h}px; max-height:{h}px;" if h > 0 else f"min-height:{max(22, b.fontMetrics().height() + 8)}px;"
-        return f"QPushButton {{ font-size:10pt; padding:0 4px; {hh} }}"
+        hh = f"min-height:{h}px; max-height:{h}px;" if h > 0 else f"min-height:{max(22, self._text(b).height() + 6)}px;"
+        return f"QPushButton {{ font-size:{self._pt()}pt; padding:0 4px; {hh} }}"
+
+    def _pt(self) -> int: #vers 1
+        """Button text follows the list text size, within what a button can hold."""
+        return max(10, min(18, int(self._cfg.get("list_pt", 0) or 10)))
+
+    def _text(self, b) -> QFontMetrics: #vers 1
+        f = b.font()
+        f.setPointSize(self._pt())
+        return QFontMetrics(f)
 
     def _box_extra(self) -> int: #vers 1
         """Pixels the theme adds around min-height (borders)."""
@@ -608,7 +623,7 @@ class ButtonBank(QWidget): #vers 1
         if h > 0:
             b.setFixedHeight(h)
         else:
-            b.setMinimumHeight(max(22, b.fontMetrics().height() + 8))
+            b.setMinimumHeight(max(22, self._text(b).height() + 6))
 
     def _edit(self): #vers 1
         """Open the button editor."""

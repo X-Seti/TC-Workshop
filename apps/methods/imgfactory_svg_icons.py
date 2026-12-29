@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#this belongs in apps/methods/imgfactory_svg_icons.py - Version: 120
+#this belongs in apps/methods/imgfactory_svg_icons.py - Version: 121
 # X-Seti - December17 2025 - Img Factory - Standardized SVG Icons
 
 """
@@ -204,6 +204,7 @@ from PyQt6.QtCore import Qt
 # pause_icon
 # ped_app_icon
 # ped_view_icon
+# phone_icon
 # play_icon
 # png_export_icon
 # png_import_icon
@@ -5653,6 +5654,55 @@ class SVGIconFactory: #vers 8
                 stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
             <path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"
                 stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>'''
+        return SVGIconFactory._create_icon(svg_data, size, color)
+
+    @staticmethod
+    def text_bigger_icon(size: int = 24, color: str = None) -> QIcon: #vers 1
+        """Bigger text"""
+        svg_data = '''<svg viewBox="0 0 24 24">
+            <path d="M2 20L8.5 4L15 20M4.5 14h8" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M16 8h6M19 5v6" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>'''
+        return SVGIconFactory._create_icon(svg_data, size, color)
+
+    @staticmethod
+    def text_smaller_icon(size: int = 24, color: str = None) -> QIcon: #vers 1
+        """Smaller text"""
+        svg_data = '''<svg viewBox="0 0 24 24">
+            <path d="M2 20L8.5 4L15 20M4.5 14h8" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M16 8h6" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>'''
+        return SVGIconFactory._create_icon(svg_data, size, color)
+
+    @staticmethod
+    def view_compact_icon(size: int = 24, color: str = None) -> QIcon: #vers 1
+        """Compact list view"""
+        svg_data = '''<svg viewBox="0 0 24 24">
+            <path d="M3 4h3v3H3zM3 10.5h3v3H3zM3 17h3v3H3zM13 4h3v3h-3zM13 10.5h3v3h-3zM13 17h3v3h-3z" fill="currentColor"/><path d="M8 5.5h2M8 12h2M8 18.5h2M18 5.5h3M18 12h3M18 18.5h3" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>'''
+        return SVGIconFactory._create_icon(svg_data, size, color)
+
+    @staticmethod
+    def view_details_icon(size: int = 24, color: str = None) -> QIcon: #vers 1
+        """Details list view"""
+        svg_data = '''<svg viewBox="0 0 24 24">
+            <path d="M3 5h2M8 5h13M3 10h2M8 10h13M3 15h2M8 15h13M3 20h2M8 20h13" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>'''
+        return SVGIconFactory._create_icon(svg_data, size, color)
+
+    @staticmethod
+    def view_icons_icon(size: int = 24, color: str = None) -> QIcon: #vers 1
+        """Icons view"""
+        svg_data = '''<svg viewBox="0 0 24 24">
+            <rect x="3" y="3" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/><rect x="14" y="3" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/><rect x="3" y="14" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/><rect x="14" y="14" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>'''
+        return SVGIconFactory._create_icon(svg_data, size, color)
+
+    @staticmethod
+    def phone_icon(size: int = 24, color: str = None) -> QIcon: #vers 1
+        """Mobile phone"""
+        svg_data = '''<svg viewBox="0 0 24 24">
+            <rect x="6" y="2" width="12" height="20" rx="2.5" stroke="currentColor" stroke-width="2" fill="none"/>
+            <line x1="10.5" y1="18.5" x2="13.5" y2="18.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
         </svg>'''
         return SVGIconFactory._create_icon(svg_data, size, color)
 

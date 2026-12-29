@@ -1,4 +1,4 @@
-#this belongs in apps/methods/dragdrop_functions.py - Version: 7
+#this belongs in apps/methods/dragdrop_functions.py - Version: 8
 # X-Seti - September04 2025 - IMG Factory 1.5 - Drag and Drop Support
 
 """
@@ -781,6 +781,13 @@ def setup_tree_drag_drop(tree_widget, main_window, side='left'): #vers 3
         paths = to_transfer
 
         do_move = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+        br = getattr(tree_widget, '_browser', None)
+        if hasattr(br, 'transfer'):                                  # TC Workshop: asks about files already there
+            from PyQt6.QtCore import QTimer
+            event.setDropAction(Qt.DropAction.MoveAction if do_move else Qt.DropAction.CopyAction)
+            event.accept()
+            QTimer.singleShot(0, lambda: br.transfer(paths, dst_path, do_move))
+            return
         errs = transfer_paths(paths, dst_path, do_move)
         for e in errs:
             if hasattr(main_window, 'log_message'):

@@ -1,4 +1,4 @@
-#this belongs in apps/methods/pane_views.py - Version: 8
+#this belongs in apps/methods/pane_views.py - Version: 9
 # X-Seti - November 17 2026 - TC Workshop - Dolphin style views: details, icons, compact, tree toggle, '..' row.
 
 """
@@ -13,6 +13,7 @@ Pane Views - each pane shows its folder as details, icons or compact; tree toggl
 # attach
 # set_mode
 # set_tree
+# fit_view
 # _build
 # _root
 # _later
@@ -28,8 +29,8 @@ Pane Views - each pane shows its folder as details, icons or compact; tree toggl
 import os
 
 from PyQt6 import sip
-from PyQt6.QtCore import QModelIndex, QSize, QTimer, Qt
-from PyQt6.QtWidgets import QAbstractItemView, QListView, QListWidget, QListWidgetItem, QMenu, QPushButton, QTreeWidgetItem
+from PyQt6.QtCore import QModelIndex, QRect, QSize, QTimer, Qt
+from PyQt6.QtWidgets import QAbstractItemView, QListView, QListWidget, QListWidgetItem, QMenu, QTreeWidgetItem
 
 from apps.methods import folder_state
 
@@ -102,7 +103,47 @@ def _layout(tree) -> None: #vers 2
         tree.setRootIsDecorated(True)
 
 
-def _build(browser, tree) -> None: #vers 1
+def _breaks(name: str) -> str: #vers 1
+    """Lets a long name wrap after . _ - and inside long runs of letters."""
+    out, run = "", 0
+    for ch in name:
+        run = 0 if ch in " ._-" else run + 1
+        out += ch
+        if ch in "._-" or run == 10:
+            out += "\u200b"
+            run = 0
+    return out
+
+
+def fit_view(tree) -> None: #vers 1
+    """Icon and compact cells sized to the names and the text size, so names can be read in full."""
+    pv, ov = _pv(tree), getattr(tree, "_overlay", None)
+    if ov is None or pv["mode"] == "details" or not ov.count():
+        return
+    ov.ensurePolished()
+    fm = ov.fontMetrics()
+    room = max(200, ov.viewport().width() - 4)
+    if pv["mode"] == "icons":
+        px = max(64, fm.height() * 3)
+        w = min(room, max(px + 46, fm.horizontalAdvance("n" * 15) + 20))
+        flags = int(Qt.AlignmentFlag.AlignHCenter) | int(Qt.TextFlag.TextWordWrap)
+        rows = max(fm.boundingRect(QRect(0, 0, w - 14, 9999), flags, ov.item(k).text()).height() for k in range(ov.count()))
+        tall = max([ov.item(k).icon().actualSize(QSize(px, px)).height() for k in range(ov.count())] + [16])
+        h = tall + min(rows, fm.height() * 6) + 20
+        ov.setIconSize(QSize(px, px))
+    else:
+        px = max(20, fm.height())
+        w = max(fm.horizontalAdvance(ov.item(k).text()) for k in range(ov.count())) + px + 26
+        h = max(px, fm.height()) + 6
+        ov.setIconSize(QSize(px, px))
+    ov.setGridSize(QSize(w, h))
+    for k in range(ov.count()):
+        ov.item(k).setSizeHint(QSize(w - 4, h - 4))
+        if pv["mode"] == "icons":
+            ov.item(k).setTextAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+
+
+def _build(browser, tree) -> None: #vers 2
     """Fill the icon / compact list from the folder's rows."""
     pv = _pv(tree)
     ov = getattr(tree, "_overlay", None)
@@ -120,7 +161,8 @@ def _build(browser, tree) -> None: #vers 1
         if it.isHidden() or it.data(0, Qt.ItemDataRole.UserRole + 1):
             continue
         up = it.data(0, ROLE_UP)
-        li = QListWidgetItem(it.icon(0), it.text(0))
+        li = QListWidgetItem(it.icon(0), _breaks(it.text(0)) if pv["mode"] == "icons" else it.text(0))
+        li.setToolTip(it.text(0))
         li.setData(Qt.ItemDataRole.UserRole, it.data(0, Qt.ItemDataRole.UserRole))
         li.setData(ROLE_UP, up)
         if up:
@@ -131,6 +173,7 @@ def _build(browser, tree) -> None: #vers 1
         if it.isSelected():
             li.setSelected(True)
     pv["guard"] = False
+    fit_view(tree)
 
 
 def _select_from_list(browser, tree) -> None: #vers 2
@@ -189,7 +232,7 @@ def _ctx(browser, tree, pos) -> None: #vers 2
         browser._ctx_global = None
 
 
-def set_mode(browser, tree, mode: str, remember: bool = True) -> None: #vers 2
+def set_mode(browser, tree, mode: str, remember: bool = True) -> None: #vers 3
     """details, icons or compact."""
     pv = _pv(tree)
     ov = getattr(tree, "_overlay", None)
@@ -203,14 +246,10 @@ def set_mode(browser, tree, mode: str, remember: bool = True) -> None: #vers 2
     else:
         if mode == "icons":
             ov.setViewMode(QListView.ViewMode.IconMode)
-            ov.setIconSize(QSize(64, 64))
-            ov.setGridSize(QSize(110, 100))
             ov.setFlow(QListView.Flow.LeftToRight)
             ov.setWordWrap(True)
         else:
             ov.setViewMode(QListView.ViewMode.ListMode)
-            ov.setIconSize(QSize(20, 20))
-            ov.setGridSize(QSize(190, 26))
             ov.setFlow(QListView.Flow.TopToBottom)
             ov.setWordWrap(False)
         ov.setWrapping(True)
@@ -268,7 +307,7 @@ def after(browser, tree, path: str) -> None: #vers 1
     QTimer.singleShot(250, lambda: _build(browser, tree) if _pv(tree)["mode"] != "details" else None)
 
 
-def sync_btns(tree) -> None: #vers 1
+def sync_btns(tree) -> None: #vers 2
     """Button states follow the pane's view."""
     pv = _pv(tree)
     tb = getattr(tree, "_tree_btn", None)
@@ -277,6 +316,9 @@ def sync_btns(tree) -> None: #vers 1
     vb = getattr(tree, "_view_btn", None)
     if vb is not None:
         vb.setToolTip("View: " + dict(MODES)[pv["mode"]])
+    seen = getattr(tree, "_mode_seen", None)
+    if seen is not None:
+        seen()
 
 
 def _later(browser, tree) -> None: #vers 1
@@ -303,7 +345,6 @@ def _drag_on(ov) -> None: #vers 1
 
 def _drag_wire(browser, tree, ov) -> None: #vers 2
     """Icon and compact lists: drag files out and drop files in, like the details list."""
-    from apps.methods.dragdrop_functions import transfer_paths
     ov._drag_on = lambda: _drag_on(ov)
     _drag_on(ov)
     ov.startDrag = lambda actions: tree.startDrag(actions)
@@ -328,12 +369,9 @@ def _drag_wire(browser, tree, ov) -> None: #vers 2
             ev.ignore()
             return
         move = bool(ev.modifiers() & Qt.KeyboardModifier.ShiftModifier)
-        errs = transfer_paths(urls, dst, move)
         ev.setDropAction(Qt.DropAction.MoveAction if move else Qt.DropAction.CopyAction)
         ev.accept()
-        browser._refresh_all_panels()
-        if errs:
-            browser.log_message("; ".join(errs[:3]))
+        QTimer.singleShot(0, lambda: browser.transfer(urls, dst, move))
 
     ov.dragEnterEvent = accept
     ov.dragMoveEvent = accept

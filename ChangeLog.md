@@ -1,5 +1,10 @@
-#this belongs in root /ChangeLog.md - Version: 6
+#this belongs in root /ChangeLog.md - Version: 7
 
+- Dec 29 2026 - Phone button (copy column and button bank): virtual phone or a real one on USB as a folder in the next panel. Copy goes through adb with progress and Cancel; .apk files can be installed; the phone's Android folder is look only, except Copy, which asks and then merges into the folder there.
+- Dec 29 2026 - Button bank: a long drive and bookmark list scrolls; it no longer stretches the buttons beside it.
+- Dec 29 2026 - Copy, move, paste and drop ask when something is already there: Replace, Update, Skip, Keep both or Cancel, for one or all. They run beside the window with a percentage and Cancel; undo only removes new copies.
+- Dec 29 2026 - Undo after cut and paste no longer deletes the moved files.
+- Dec 29 2026 - Ribbon: Icons, Compact and Details buttons (Ctrl+1, 2, 3), smaller and bigger text (Ctrl+-, Ctrl++, Ctrl+0). Icon and compact views show long names in full and follow the text size, as do the path boxes and the button bank.
 - Dec 25 2026 - Shared files matched to IMG Factory 1.6: 2 updated.
 - Dec 16 2026 - App Settings v115: export to Kvantum - flat controls drawn in the theme's colours, checked in Kvantum itself.
 - Dec 16 2026 - App Settings v114: Theme Gallery - previews of your themes and every desktop theme found on this computer, with search and light / dark filter.

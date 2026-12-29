@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#this belongs in apps/components/TC_Workshop/tc_workshop.py - Version: 17
+#this belongs in apps/components/TC_Workshop/tc_workshop.py - Version: 18
 # X-Seti - November 16 2026 - TC Workshop
 """
 TC Workshop - twin panel file manager in the style of Total Commander / Directory Opus.
@@ -21,10 +21,11 @@ Copy between panels, Mirror and Clone through rsync, open archives, mount ISO / 
 # open_tc_workshop
 
 import os
+import subprocess
 import sys
 
-from PyQt6.QtCore import Qt, QUrl
-from PyQt6.QtGui import QDesktopServices
+from PyQt6.QtCore import QTimer, QUrl
+from PyQt6.QtGui import QDesktopServices, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (QApplication, QCheckBox, QHBoxLayout, QLabel, QPushButton, QSpinBox,
                              QVBoxLayout, QWidget)
 
@@ -140,7 +141,13 @@ class TCWorkshop(RibbonIconsMixin, RibbonMixin, GUIWorkshop):  #vers 1
         from apps.methods.list_zoom import ListZoom
         self._zoom = ListZoom(self._list_zoom, self)
         for sd in ("left", "right"):
-            self._zoom.install(self.browser._side_tree(sd))
+            t = self.browser._side_tree(sd)
+            self._zoom.install(t)
+            t._mode_seen = self._show_view
+            t.itemSelectionChanged.connect(self._show_view)
+            if getattr(t, "_overlay", None) is not None:
+                self._zoom.install(t._overlay)
+                t._overlay.itemSelectionChanged.connect(self._show_view)
         self._bank.go = self._chrome._go
         self._chrome.set_enabled(bool(self._bank._cfg.get("amiga")))
         self._sync_copy_column()
@@ -149,7 +156,7 @@ class TCWorkshop(RibbonIconsMixin, RibbonMixin, GUIWorkshop):  #vers 1
         self._chrome.restore_session()
         QApplication.instance().aboutToQuit.connect(self._chrome._save_open_folders)
 
-    def _build_ribbons(self): #vers 3
+    def _build_ribbons(self): #vers 4
         """The browser's own toolbar buttons become the Files ribbon, """
         rb = self.ribbon_toolbar("Files")
         self.browser.adopt_toolbar(rb)
@@ -157,6 +164,34 @@ class TCWorkshop(RibbonIconsMixin, RibbonMixin, GUIWorkshop):  #vers 1
         self._thumb_btn = self.ribbon_button(rb, "get_image_icon", "Image thumbnails (S)", self._set_thumbs,
                                              checkable=True, text="S")
         self._thumb_btn.setChecked(bool(self._bank._cfg.get("thumbs")))
+        rb.addSeparator()
+        self._view_btns = {}
+        for n, (key, ico, tip) in enumerate((("icons", "view_icons_icon", "Icons"), ("compact", "view_compact_icon", "Compact"),
+                                             ("details", "view_details_icon", "Details")), 1):
+            self._view_btns[key] = self.ribbon_button(rb, ico, f"{tip} view (Ctrl+{n})", lambda _c=False, k=key: self._view(k),
+                                                      checkable=True)
+            QShortcut(QKeySequence(f"Ctrl+{n}"), self, activated=lambda k=key: self._view(k))
+        rb.addSeparator()
+        self.ribbon_button(rb, "text_smaller_icon", "Smaller text (Ctrl+-)", lambda: self._list_zoom(-2))
+        self.ribbon_button(rb, "text_bigger_icon", "Bigger text (Ctrl++)", lambda: self._list_zoom(2))
+        for keys, fn in (("Ctrl++", lambda: self._list_zoom(2)), ("Ctrl+=", lambda: self._list_zoom(2)),
+                         ("Ctrl+-", lambda: self._list_zoom(-2)), ("Ctrl+0", lambda: self._list_zoom(0))):
+            QShortcut(QKeySequence(keys), self, activated=fn)
+
+    def _view(self, mode: str): #vers 1
+        """Dolphin style view of the panel last used."""
+        from apps.methods import pane_views
+        tree = self.browser._side_tree(self._chrome._active())
+        pane_views.set_mode(self.browser, tree, mode)
+        pane_views.sync_btns(tree)
+
+    def _show_view(self): #vers 1
+        """View buttons follow the panel last used."""
+        if getattr(self, "_chrome", None) is None:
+            return
+        mode = getattr(self.browser._side_tree(self._chrome._active()), "_pv", {}).get("mode", "details")
+        for k, b in self._view_btns.items():
+            b.setChecked(k == mode)
 
     def _sync_copy_column(self): #vers 2
         """Centre copy column only when the bottom button bar is hidden."""
@@ -184,7 +219,13 @@ class TCWorkshop(RibbonIconsMixin, RibbonMixin, GUIWorkshop):  #vers 1
             self.setStyleSheet(self.styleSheet() + kde_look.css(kc))
         if bank is not None and int(bank._cfg.get("list_pt", 0)) > 0:
             pt = int(bank._cfg["list_pt"])
-            self.setStyleSheet(self.styleSheet() + f"\nQTreeView, QTreeWidget {{ font-size:{pt}pt; }} QHeaderView {{ font-size:{pt}pt; }}")
+            self.setStyleSheet(self.styleSheet() + f"\nQTreeView, QTreeWidget, QListWidget, QHeaderView, DirectoryTreeBrowser QLineEdit {{ font-size:{pt}pt; }}")
+        if getattr(self, "_chrome", None) is not None:
+            from apps.methods import column_fit, pane_views
+            for sd in ("left", "right"):
+                t = self.browser._side_tree(sd)
+                QTimer.singleShot(0, lambda t=t: pane_views.fit_view(t))      # after the new font has settled
+                column_fit.schedule(t, self.browser._side_path(sd))
 
     def _refresh_icons(self): #vers 1
         """Theme change: panel buttons and tree icons take the new colour."""
@@ -254,14 +295,15 @@ class TCWorkshop(RibbonIconsMixin, RibbonMixin, GUIWorkshop):  #vers 1
         """List text size in pt; 0 follows the theme."""
         return int(self._bank._cfg.get("list_pt", 0))
 
-    def _list_zoom(self, step: int): #vers 1
-        """Wheel zoom: bigger or smaller list text."""
+    def _list_zoom(self, step: int): #vers 2
+        """Bigger or smaller text, in points; 0 goes back to the theme's size."""
         from apps.methods.button_bank import save_config
         cur = self._list_pt() or int(self.fonts['table'].pointSize() if hasattr(self, 'fonts') else 10)
-        self._bank._cfg["list_pt"] = max(6, min(32, cur + step))
+        self._bank._cfg["list_pt"] = max(6, min(32, cur + step)) if step else 0
         save_config(self._bank._cfg)
         self._apply_theme()
-        self._set_status(f"List text {self._bank._cfg['list_pt']} pt")
+        self._bank._rebuild()
+        self._set_status(f"Text {self._bank._cfg['list_pt']} pt" if step else "Text size from the theme")
 
     def _set_thumbs(self, on=None): #vers 1
         """S ribbon button: image thumbnails in the lists."""
@@ -429,10 +471,17 @@ class TCWorkshop(RibbonIconsMixin, RibbonMixin, GUIWorkshop):  #vers 1
                 self._bank._cfg["list_pt"] = zoom_sp.value()
                 save_config(self._bank._cfg)
                 self._apply_theme()
+                self._bank._rebuild()
         return [("Button Bank", w)], apply_fn
 
-    def closeEvent(self, ev): #vers 1
+    def closeEvent(self, ev): #vers 2
         self.ribbon_save_state()
+        from apps.methods import phone_fs
+        for mp in phone_fs.mounts():
+            try:
+                phone_fs.unmount(mp)
+            except (OSError, RuntimeError, subprocess.SubprocessError):
+                pass                                             # in use elsewhere: it closes with the phone
         super().closeEvent(ev)
 
 

@@ -1,4 +1,4 @@
-#this belongs in root /TODO.md - Version: 5
+#this belongs in root /TODO.md - Version: 6
 # X-Seti - November 17 2026 - TC Workshop - TODO
 - Low priority: modern AmigaOS 3.9 style icon set (SVG, 48-64px) as a switchable theme; drawer, project, tool, disk, text, image, archive, audio first.
 - Morosa subsystem: stage 2, intuition and graphics shim in Qt with Amiga borders. A program that asks for its own public screen gets a new window instead.
@@ -12,3 +12,6 @@
 - Morosa A3000/A4000/A4000D/A4000T chips: Buster/Super Buster (Zorro III), Super DMAC + WD33C93 SCSI (A3000), NCR 53C710 SCSI (A4000T), Amber, Fat Gary timeouts, Ramsey refresh/burst. Chip RAM paging.
 - Morosa PPC: PowerPC 603e core for Cyberstorm PPC/Blizzard PPC, 68k-PPC bridge. Ask Keith first.
 - Morosa SCSI: NCR 53C710 SCRIPTS engine (A4000T) and WD33C93 + Super DMAC (A3000) need the datasheets. SCSI disk target done (morosa_scsi.py). Ask Keith for datasheets.
+- Phone: Apps view (size of each app, remove, save a copy of the .apk).
+- Phone: carry the shared file changes to IMG Factory (twin_copy_column, archive_open, imgfactory_svg_icons, dragdrop_functions, phone_fs, transfer_ask, transfer_job) so matching does not undo them.
+- Open GTA IMG archives as a folder in a panel.

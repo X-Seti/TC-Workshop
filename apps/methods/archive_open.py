@@ -1,4 +1,4 @@
-#this belongs in apps/methods/archive_open.py - Version: 1
+#this belongs in apps/methods/archive_open.py - Version: 2
 # X-Seti - November 16 2026 - IMG Factory 1.6 - Open archives, mount ISO and IMG images
 
 """
@@ -96,7 +96,7 @@ def mount_image(path: str, root: bool = False): #vers 1
     return {'path': m.group(1) if m else '', 'method': 'udisks', 'dev': dev}
 
 
-def eject(info: dict): #vers 1
+def eject(info: dict): #vers 2
     """Unmount a mounted image or delete an extracted cache folder."""
     if info['method'] == 'cache':
         shutil.rmtree(info['path'], ignore_errors=True)
@@ -106,6 +106,9 @@ def eject(info: dict): #vers 1
         fm = shutil.which('fusermount3') or shutil.which('fusermount')
         subprocess.run([fm, '-u', info['path']], check=True, timeout=60)
         os.rmdir(info['path'])
+    elif info['method'] == 'phone':
+        from apps.methods import phone_fs
+        phone_fs.unmount(info['path'])
     elif info['method'] == 'root':
         subprocess.run(['pkexec', 'umount', info['path']], check=True, timeout=60)
         os.rmdir(info['path'])

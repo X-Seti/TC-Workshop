@@ -1,4 +1,4 @@
-#this belongs in apps/methods/tree_dnd.py - Version: 1
+#this belongs in apps/methods/tree_dnd.py - Version: 2
 # X-Seti - November 17 2026 - TC Workshop - Drag and drop of files and folders between and inside panes.
 
 """
@@ -8,51 +8,12 @@ Tree DnD - drag items onto a folder or pane: copy, with Shift held move.
 ##Methods list -
 # install
 # _paths
-# _transfer
-# _unique
 
 import os
-import shutil
 
-from PyQt6.QtCore import QEvent, QMimeData, QObject, QPoint, QUrl, Qt
+from PyQt6.QtCore import QEvent, QMimeData, QObject, QPoint, QTimer, QUrl, Qt
 from PyQt6.QtGui import QDrag
-from PyQt6.QtWidgets import QApplication, QMessageBox
-
-
-def _unique(path: str) -> str: #vers 1
-    """Free name beside path: name copy, name copy 2."""
-    if not os.path.lexists(path):
-        return path
-    base, ext = os.path.splitext(path) if not os.path.isdir(path) else (path, "")
-    n = 1
-    while True:
-        cand = f"{base} copy{'' if n == 1 else ' ' + str(n)}{ext}"
-        if not os.path.lexists(cand):
-            return cand
-        n += 1
-
-
-def _transfer(paths: list, target: str, move: bool) -> list: #vers 1
-    """Copy or move paths into target; returns error texts."""
-    errs = []
-    for src in paths:
-        s, t = os.path.realpath(src), os.path.realpath(target)
-        if t == s or t.startswith(s + os.sep):
-            errs.append(f"{os.path.basename(src)}: cannot go into itself")
-            continue
-        if move and os.path.dirname(s) == t:
-            continue
-        dst = _unique(os.path.join(target, os.path.basename(src.rstrip(os.sep))))
-        try:
-            if move:
-                shutil.move(src, dst)
-            elif os.path.isdir(src) and not os.path.islink(src):
-                shutil.copytree(src, dst, symlinks=True)
-            else:
-                shutil.copy2(src, dst, follow_symlinks=False)
-        except (OSError, shutil.Error) as e:
-            errs.append(f"{os.path.basename(src)}: {e}")
-    return errs
+from PyQt6.QtWidgets import QApplication
 
 
 def _paths(mime) -> list:
@@ -98,10 +59,7 @@ class _Filter(QObject):
                 move = bool(ev.modifiers() & Qt.KeyboardModifier.ShiftModifier)
                 ev.setDropAction(Qt.DropAction.MoveAction if move else Qt.DropAction.CopyAction)
                 ev.accept()
-                errs = _transfer(paths, target, move)
-                self.b._refresh_all_panels()
-                if errs:
-                    QMessageBox.warning(self.b, "Drop", "\n".join(errs[:8]))
+                QTimer.singleShot(0, lambda: self.b.transfer(paths, target, move))
                 return True
         return False
 
