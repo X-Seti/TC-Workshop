@@ -26,6 +26,7 @@ Requires Python 3.10+ and PyQt6. rsync is needed for Mirror and Clone. 7z is nee
 - Text size: the A+ and A- buttons, Ctrl++ and Ctrl+-, or Ctrl + mouse wheel
 - Dry run lists what Mirror or Clone would do; Verify compares checksums for safe transfers
 - Open: extract zip, 7z, rar, tar files to a cache folder, or mount ISO / IMG read-only; Eject undoes it
+- Game archives as folders: GTA III, Vice City, San Andreas and GTA IV .img, GTA IV .rpf, GTA V .rpf (not encrypted ones), Nintendo DS .nds. Read only; GTA IV needs python-pycryptodome
 - Copy, cut, paste, rename, delete to Trash, undo, drag and drop, audio preview, file properties
 - Path fields show a short path; click one to see the full path
 - App Settings window: themes, fonts, panel styles (Settings button)

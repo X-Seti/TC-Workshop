@@ -157,6 +157,7 @@ standalone = False
 # navigate_up
 # on_item_clicked
 # on_item_double_clicked
+# open_game
 # open_in_explorer
 # pack
 # paste_files
@@ -1365,7 +1366,25 @@ class DirectoryTreeBrowser(QWidget):
             return
         self._opened(second, os.path.expanduser("~") if phone_fs.is_phone(prev) else prev, folder, 'phone')
 
-    def _twin_open_item(self): #vers 2
+    def open_game(self, path: str, side: str = ''): #vers 1
+        """Show a game archive as a read only folder in the panel it is in."""
+        from PyQt6.QtWidgets import QApplication, QMessageBox
+        from apps.methods import game_archive
+        side = side or ('right' if getattr(self, '_active_tree', None) is getattr(self, '_second_tree', 0) else 'left')
+        prev = self._side_path(side)
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            folder, why = game_archive.mount(path), ""
+        except (OSError, RuntimeError) as e:
+            folder, why = "", str(e)
+        finally:
+            QApplication.restoreOverrideCursor()
+        if not folder:
+            QMessageBox.warning(self, "Open", f"{os.path.basename(path)}\n\n{why}")
+            return
+        self._opened(side, prev, folder, 'game')
+
+    def _twin_open_item(self): #vers 3
         """Open the selected archive (extracted copy) or mount the selected ISO / IMG."""
         from PyQt6.QtWidgets import QApplication, QMessageBox
         from apps.methods import archive_open
@@ -1381,10 +1400,15 @@ class DirectoryTreeBrowser(QWidget):
         if path and amiga_disk.is_disk(path):                 # ADF / HDF read in code
             self._open_disk(side, prev, path, False, False)
             return
+        from apps.methods import game_archive
+        if path and game_archive.kind(path):                  # GTA .img / .rpf, DS game: a folder, nothing unpacked
+            self.open_game(path, side)
+            return
         k = 'archive' if path and path.lower().endswith('.lha') else (archive_open.kind(path) if path else None)
         if k is None:
             QMessageBox.information(self, "Open",
-                                    "Select an archive (zip, 7z, rar, tar, lha), an ISO / IMG image or an ADF / HDF disk.")
+                                    "Select an archive (zip, 7z, rar, tar, lha), an ISO / IMG image, an ADF / HDF disk\n"
+                                    "or a game archive (GTA .img, .dir, .rpf, or a DS .nds).")
             return
         if k == 'archive':
             got = archive_open.extract_cmd(path)

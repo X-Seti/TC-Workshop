@@ -14,4 +14,5 @@
 - Morosa SCSI: NCR 53C710 SCRIPTS engine (A4000T) and WD33C93 + Super DMAC (A3000) need the datasheets. SCSI disk target done (morosa_scsi.py). Ask Keith for datasheets.
 - Phone: Apps view (size of each app, remove, save a copy of the .apk).
 - Phone: carry the shared file changes to IMG Factory (twin_copy_column, archive_open, imgfactory_svg_icons, dragdrop_functions, phone_fs, transfer_ask, transfer_job) so matching does not undo them.
-- Open GTA IMG archives as a folder in a panel.
+- Game archives: add, replace and delete files inside (rebuild with a backup, as IMG Factory does).
+- Game archives: Chinatown Wars - look at what is inside the DS, PSP and phone versions and read its own formats.

@@ -298,6 +298,10 @@ class TCWorkshop(RibbonIconsMixin, RibbonMixin, GUIWorkshop):  #vers 1
         if mw is not None and hasattr(mw, "load_file_unified"):
             mw.load_file_unified(path)
             return
+        from apps.methods import game_archive
+        if game_archive.kind(path):
+            self.browser.open_game(path)
+            return
         QDesktopServices.openUrl(QUrl.fromLocalFile(path))
 
     def _extra_settings_tab(self, tabs): #vers 1
@@ -492,10 +496,10 @@ class TCWorkshop(RibbonIconsMixin, RibbonMixin, GUIWorkshop):  #vers 1
 
     def closeEvent(self, ev): #vers 2
         self.ribbon_save_state()
-        from apps.methods import phone_fs
-        for mp in phone_fs.mounts():
+        from apps.methods import game_archive, phone_fs
+        for mod, mp in [(m, p) for m in (phone_fs, game_archive) for p in m.mounts()]:
             try:
-                phone_fs.unmount(mp)
+                mod.unmount(mp)
             except (OSError, RuntimeError, subprocess.SubprocessError):
                 pass                                             # in use elsewhere: it closes with the phone
         super().closeEvent(ev)

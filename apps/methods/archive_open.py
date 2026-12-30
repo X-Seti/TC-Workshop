@@ -137,6 +137,9 @@ def eject(info: dict): #vers 2
         fm = shutil.which('fusermount3') or shutil.which('fusermount')
         subprocess.run([fm, '-u', info['path']], check=True, timeout=60)
         os.rmdir(info['path'])
+    elif info['method'] == 'game':
+        from apps.methods import game_archive
+        game_archive.unmount(info['path'])
     elif info['method'] == 'phone':
         from apps.methods import phone_fs
         phone_fs.unmount(info['path'])

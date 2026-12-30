@@ -3,3 +3,4 @@ PyQt6
 mss
 amitools
 amifuse
+pycryptodome

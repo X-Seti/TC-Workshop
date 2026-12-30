@@ -9,6 +9,8 @@
 - Dec 29 2026 - Pack and Unpack show a percentage, the time left and the file they are on.
 - Dec 29 2026 - Delete on a phone: Delete or Cancel only, as there is no wastebin. Works inside the Android folder too; Android, data, obb and media themselves are kept.
 - Dec 29 2026 - Hidden files switch: ribbon button, Ctrl+H or Alt+., and right-click on empty space. Remembered.
+- Dec 30 2026 - Copying into an app's folder on the phone also lets the app use the files; games gave a false "not enough storage" error.
+- Dec 30 2026 - Game archives open as a read only folder (Open button or double-click): GTA III / VC / SA .img, GTA IV .img and .rpf, GTA V .rpf when not encrypted, Nintendo DS .nds. Copy files out as from any folder; Eject closes it.
 - Dec 25 2026 - Shared files matched to IMG Factory 1.6: 2 updated.
 - Dec 16 2026 - App Settings v115: export to Kvantum - flat controls drawn in the theme's colours, checked in Kvantum itself.
 - Dec 16 2026 - App Settings v114: Theme Gallery - previews of your themes and every desktop theme found on this computer, with search and light / dark filter.

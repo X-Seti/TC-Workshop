@@ -1,4 +1,4 @@
-#this belongs in apps/methods/transfer_job.py - Version: 1
+#this belongs in apps/methods/transfer_job.py - Version: 2
 # X-Seti - December 29 2026 - TC Workshop - Copy and move, here or to and from a phone, as its own program.
 
 """
@@ -28,6 +28,7 @@ Folders are joined; nothing in the folder there is removed. Progress lines start
 # __init__
 # _adb_group
 # _here_file
+# _open_up
 # _say
 # error
 # item
@@ -227,6 +228,10 @@ class Job: #vers 1
             self.proc.kill()
         if copy_file.part and os.path.lexists(copy_file.part):
             os.remove(copy_file.part)
+        if self.phone:                                               # what did arrive should still be usable
+            for _src, dst, _how in self.spec["items"]:
+                if dst.startswith("phone:"):
+                    self._open_up(dst[6:])
         os._exit(1)
 
     def error(self, name: str, why): #vers 1
@@ -240,6 +245,15 @@ class Job: #vers 1
             self.said = now
             pc = min(99, int(100 * self.done / self.total)) if self.total else 0
             print(f"{pc}%  {human(self.done)} of {human(self.total)}   {name}", flush=True)
+
+    def _open_up(self, far: str): #vers 1
+        """An app can't use files that adb put in its folder until everyone may; Android hides the folder from other apps."""
+        if far.lower().startswith(FAR + "/android/"):
+            try:
+                subprocess.run(self.phone.adb + ["shell", f"chmod -R a+rwX {quote(far)} 2>/dev/null; true"], capture_output=True,
+                               stdin=subprocess.DEVNULL, timeout=600)
+            except subprocess.TimeoutExpired:
+                print("! The phone was too slow opening the files up for the app; copy again with Update", flush=True)
 
     def _side(self, path: str): #vers 1
         return (self.phone, path[6:]) if path.startswith("phone:") else (self.here, path)
@@ -355,6 +369,8 @@ class Job: #vers 1
                     self._say(os.path.basename(part[0]) or name)
                     back = {at(s, n): n for n in part}
                     ok += [back[x[0]] for x in self._adb_group(b is self.phone, [(at(s, n), at(d, n), files[n][0]) for n in part])]
+        if b is self.phone:
+            self._open_up(d)
         if self.move:
             a.remove([at(s, n) for n in ok], [at(s, n) for n in sorted(dirs, key=len, reverse=True)] + ([s] if kind == "folder" else []))
         return None
